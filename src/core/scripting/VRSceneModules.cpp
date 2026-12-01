@@ -363,7 +363,7 @@ void VRSceneModules::setup(VRScriptManager* sm, PyObject* pModVR) {
 #endif
     sm->registerModule<VRPyTimer>("Timer", pModVR, 0, "Math");
     sm->registerModule<VRPyPID>("PID", pModVR, 0, "Math");
-    sm->registerModule<VRPyPatch>("Patch", pModVR, 0, "Math");
+    sm->registerModule<VRPyPatch>("Patch", pModVR, VRPyStorage::typeRef, "Math");
 
     PyObject* pModSetup = sm->newModule("Setup", VRSceneGlobals::methods, "VR setup module");
     sm->registerModule<VRPyWindowManager>("WindowManager", pModSetup, 0, "Setup");

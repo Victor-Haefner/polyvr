@@ -5,6 +5,7 @@
 #include "core/objects/geometry/VRGeoData.h"
 #include "core/objects/geometry/OSGGeometry.h"
 #include "core/objects/material/VRMaterial.h"
+#include "core/utils/VRStorage_template.h"
 
 #include <OpenSG/OSGFaceIterator.h>
 #include <OpenSG/OSGTriangleIterator.h>
@@ -12,13 +13,25 @@
 using namespace std;
 using namespace OSG;
 
-Patch::Patch() {}
+Patch::Patch() {
+    store("bp1", &bp1);
+    store("bp2", &bp2);
+    store("bp3", &bp3);
+    store("bp4", &bp4);
+}
+
 Patch::~Patch() {}
 PatchPtr Patch::create() { return PatchPtr(new Patch()); }
 
 template <int S>
 Patch::bezVRPolygon<S>::bezVRPolygon() {
     initVRPolygon();
+
+    storeVec("p", p);
+    storeVec("n", n);
+    storeVec("tex", tex);
+    store("N", &N);
+    store("wired", &wired);
 }
 
 template <int S>

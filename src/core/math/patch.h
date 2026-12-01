@@ -9,13 +9,13 @@
 OSG_BEGIN_NAMESPACE;
 using namespace std;
 
-class Patch {
+class Patch : public VRStorage {
     public:
         template <int S>
-        struct bezVRPolygon {
+        struct bezVRPolygon : VRStorage {
             vector<Vec3d> p;// EckPunkte
             vector<Vec3d> n;// Normale
-            vector<Vec2d> tex;// Normale
+            vector<Vec2d> tex;// tex coords
 
             VRGeometryPtr geo;// eigentliche Geometrie
 
