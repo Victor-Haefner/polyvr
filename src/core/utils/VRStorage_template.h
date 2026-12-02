@@ -243,6 +243,31 @@ void VRStorage::load_obj_vec_cb(vector<std::shared_ptr<T> >* v, string tag, bool
 }
 
 template<typename T>
+void VRStorage::save_store_vec_cb(vector<std::shared_ptr<T> >* v, string tag, VRStorageCbParams p) {
+    p.e = p.e->addChild(tag);
+    for (auto t : *v) t->saveUnder(p.e, p.p);
+}
+
+template<typename T>
+void VRStorage::load_store_vec_cb(vector<std::shared_ptr<T> >* v, string tag, VRStorageCbParams p) {
+    if (p.e == 0) return;
+    p.e = p.e->getChild(tag);
+    if (p.e == 0) return;
+    auto children = p.e->getChildren();
+    bool doReload = (v->size() == children.size());
+    for (uint i=0; i<children.size(); i++) {
+        auto el = children[i];
+        if (doReload) (*v)[i]->load(el, p.ctx);
+        else {
+            auto s = shared_ptr<T>(new T());
+            if (el->getName() != s->type) continue;
+            s->load(el, p.ctx);
+            v->push_back( s );
+        }
+    }
+}
+
+template<typename T>
 void VRStorage::save_vec_cb(vector<T>* v, string tag, VRStorageCbParams p) {
     p.e = p.e->addChild(tag);
     for (auto t : *v) {
@@ -335,6 +360,14 @@ void VRStorage::storeVec(string tag, vector<T>& v) {
     VRStorageBin b;
     b.f1 = VRStoreCb::create("load", bind( &VRStorage::load_vec_cb<T>, this, &v, tag, placeholders::_1 ) );
     b.f2 = VRStoreCb::create("save", bind( &VRStorage::save_vec_cb<T>, this, &v, tag, placeholders::_1 ) );
+    storage[tag] = b;
+}
+
+template<typename T>
+void VRStorage::storeStoreVec(string tag, vector<std::shared_ptr<T>>& v) {
+    VRStorageBin b;
+    b.f1 = VRStoreCb::create("load", bind( &VRStorage::load_store_vec_cb<T>, this, &v, tag, placeholders::_1 ) );
+    b.f2 = VRStoreCb::create("save", bind( &VRStorage::save_store_vec_cb<T>, this, &v, tag, placeholders::_1 ) );
     storage[tag] = b;
 }
 

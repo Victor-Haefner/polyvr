@@ -14,16 +14,16 @@ using namespace std;
 using namespace OSG;
 
 Patch::Patch() {
-    storeObj("bp1", bp1);
-    storeObj("bp2", bp2);
-    storeObj("bp3", bp3);
-    storeObj("bp4", bp4);
+    surface = VRTransform::create("patch");
+    storeStoreVec("bez3Patches", bez3Patches);
+    storeStoreVec("bez4Patches", bez4Patches);
+    regStorageSetupFkt( VRStorageCb::create("patch setup", bind(&Patch::recompute, this, _1)) );
 }
 
 Patch::~Patch() {}
 PatchPtr Patch::create() { return PatchPtr(new Patch()); }
 
-template <int S>
+template<int S>
 Patch::bezVRPolygon<S>::bezVRPolygon() {
     initVRPolygon();
 
@@ -587,77 +587,83 @@ void Patch::calcBezTrianglePlane(bezVRPolygon<3>& q, bool normalizeNorms) {
     }
 }
 
-VRObjectPtr Patch::getSurface() { return object.lock(); }
+VRTransformPtr Patch::getSurface() { return surface; }
 
-VRObjectPtr Patch::fromTriangle(vector<Vec3d> positions, vector<Vec3d> normals, int N, bool wire) {
-    auto obj = VRObject::create("patch");
-    if (positions.size() != 3 || normals.size() != 3) return obj;
+VRTransformPtr Patch::fromTriangle(vector<Vec3d> positions, vector<Vec3d> normals, int N, bool wire) {
+    if (positions.size() != 3 || normals.size() != 3) return surface;
 
-    bezVRPolygon<3> q;
-    q.N = N;
-    q.wired = wire;
-    q.p[0] = positions[0];
-    q.p[1] = positions[1];
-    q.p[2] = positions[2];
-    q.n[0] = normals[0];
-    q.n[1] = normals[1];
-    q.n[2] = normals[2];
-
-    calcBezTrianglePlane(q, false);
-    obj->addChild(q.geo);
-    object = obj;
-    return obj;
+    auto q = make_shared<bezVRPolygon<3>>();
+    q->N = N;
+    q->wired = wire;
+    q->p[0] = positions[0];
+    q->p[1] = positions[1];
+    q->p[2] = positions[2];
+    q->n[0] = normals[0];
+    q->n[1] = normals[1];
+    q->n[2] = normals[2];
+    calcBezTrianglePlane(*q, false);
+    surface->addChild(q->geo);
+    bez3Patches.push_back(q);
+    return surface;
 }
 
-VRObjectPtr Patch::fromFullQuad(vector<Vec3d> positions, vector<Vec3d> normals, vector<Vec3d> handles, int N, bool wire) {
-    auto obj = VRObject::create("patch");
-    if (positions.size() != 4 || normals.size() != 4) return obj;
+VRTransformPtr Patch::fromFullQuad(vector<Vec3d> positions, vector<Vec3d> normals, vector<Vec3d> handles, int N, bool wire) {
+    if (positions.size() != 4 || normals.size() != 4) return surface;
 
-    bezVRPolygon<4> q;
-    q.N = N;
-    q.wired = wire;
-    q.p[0] = positions[0];
-    q.p[1] = positions[1];
-    q.p[2] = positions[2];
-    q.p[3] = positions[3];
-    q.n[0] = normals[0];
-    q.n[1] = normals[1];
-    q.n[2] = normals[2];
-    q.n[3] = normals[3];
-
-    calcBezQuadPlane(q, handles, false);
-    obj->addChild(q.geo);
-    object = obj;
-    return obj;
+    auto q = make_shared<bezVRPolygon<4>>();
+    q->N = N;
+    q->wired = wire;
+    q->p[0] = positions[0];
+    q->p[1] = positions[1];
+    q->p[2] = positions[2];
+    q->p[3] = positions[3];
+    q->n[0] = normals[0];
+    q->n[1] = normals[1];
+    q->n[2] = normals[2];
+    q->n[3] = normals[3];
+    calcBezQuadPlane(*q, handles, false);
+    surface->addChild(q->geo);
+    bez4Patches.push_back(q);
+    return surface;
 }
 
-VRObjectPtr Patch::fromQuad(vector<Vec3d> positions, vector<Vec3d> normals, int N, bool wire) {
+VRTransformPtr Patch::fromQuad(vector<Vec3d> positions, vector<Vec3d> normals, int N, bool wire) {
     return fromFullQuad(positions, normals, vector<Vec3d>(), N, wire);
 }
 
 //iteriert über die flächen der geometrie und macht bezierflächen hin
-VRObjectPtr Patch::fromGeometry(VRGeometryPtr geo, int N, bool wire) {
-    auto obj = VRObject::create("patch");
+VRTransformPtr Patch::fromGeometry(VRGeometryPtr geo, int N, bool wire) {
     auto g = geo->getMesh()->geo;
     for (TriangleIterator it = g->beginTriangles(); it != g->endTriangles(); ++it) {
-        bezVRPolygon<3> q;
-        q.N = N;
-        q.wired = wire;
-        q.p[0] = Vec3d( it.getPosition(0) );
-        q.p[1] = Vec3d( it.getPosition(1) );
-        q.p[2] = Vec3d( it.getPosition(2) );
-        q.n[0] = Vec3d( it.getNormal(0) );
-        q.n[1] = Vec3d( it.getNormal(1) );
-        q.n[2] = Vec3d( it.getNormal(2) );
-        q.tex[0] = Vec2d( it.getTexCoords(0) );
-        q.tex[1] = Vec2d( it.getTexCoords(1) );
-        q.tex[2] = Vec2d( it.getTexCoords(2) );
-
-        calcBezTrianglePlane(q, true);
-        obj->addChild(q.geo);
+        auto q = make_shared<bezVRPolygon<3>>();
+        q->N = N;
+        q->wired = wire;
+        q->p[0] = Vec3d( it.getPosition(0) );
+        q->p[1] = Vec3d( it.getPosition(1) );
+        q->p[2] = Vec3d( it.getPosition(2) );
+        q->n[0] = Vec3d( it.getNormal(0) );
+        q->n[1] = Vec3d( it.getNormal(1) );
+        q->n[2] = Vec3d( it.getNormal(2) );
+        q->tex[0] = Vec2d( it.getTexCoords(0) );
+        q->tex[1] = Vec2d( it.getTexCoords(1) );
+        q->tex[2] = Vec2d( it.getTexCoords(2) );
+        calcBezTrianglePlane(*q, true);
+        surface->addChild(q->geo);
+        bez3Patches.push_back(q);
     }
-    object = obj;
-    return obj;
+    return surface;
+}
+
+void Patch::recompute(VRStorageContextPtr context) {
+    surface->clearChildren();
+    for (auto q : bez3Patches) {
+        calcBezTrianglePlane(*q, false);
+        surface->addChild(q->geo);
+    }
+    for (auto q : bez4Patches) {
+        calcBezQuadPlane(*q, vector<Vec3d>(), false);
+        surface->addChild(q->geo);
+    }
 }
 
 float projectEdge(const Vec3d& p, const Vec3d& pe, const Vec3d& de) {
@@ -702,32 +708,29 @@ PosePtr Patch::getClosestPose(Vec3d p) {
     float a = 0;
     //float _3 = 1.0/3;
     PosePtr Dmin = Pose::create();
-    auto obj = object.lock();
-    if (obj) {
-        for (auto o : obj->getChildren()) {
-            auto geo = dynamic_pointer_cast<VRGeometry>(o);
-            if (!geo) continue;
+    for (auto o : surface->getChildren()) {
+        auto geo = dynamic_pointer_cast<VRGeometry>(o);
+        if (!geo) continue;
 
-            auto g = geo->getMesh()->geo;
-            for (TriangleIterator it = g->beginTriangles(); it != g->endTriangles(); ++it) {
-                Vec3d p0 = Vec3d( it.getPosition(0) );
-                Vec3d p1 = Vec3d( it.getPosition(1) );
-                Vec3d p2 = Vec3d( it.getPosition(2) );
+        auto g = geo->getMesh()->geo;
+        for (TriangleIterator it = g->beginTriangles(); it != g->endTriangles(); ++it) {
+            Vec3d p0 = Vec3d( it.getPosition(0) );
+            Vec3d p1 = Vec3d( it.getPosition(1) );
+            Vec3d p2 = Vec3d( it.getPosition(2) );
 
-                a = (p1-p0).dot(p2-p0)/(p1-p0).length()/(p2-p0).length();
-                if (abs(a) > 0.99) continue; // ignore very flat triangles!
+            a = (p1-p0).dot(p2-p0)/(p1-p0).length()/(p2-p0).length();
+            if (abs(a) > 0.99) continue; // ignore very flat triangles!
 
-                //Vec3d pn = (p0+p1+p2)*_3; // approx with triangle center
-                Vec3d n;
-                Vec3d pn = getClosestOnTriangle(p,n,p0,p1,p2);
+            //Vec3d pn = (p0+p1+p2)*_3; // approx with triangle center
+            Vec3d n;
+            Vec3d pn = getClosestOnTriangle(p,n,p0,p1,p2);
 
 
-                float d = (p-pn).length();
-                if (d < dmin) {
-                    dmin = d; // get min dist
-                    Dmin->setPos(pn);
-                    Dmin->setDir(n);
-                }
+            float d = (p-pn).length();
+            if (d < dmin) {
+                dmin = d; // get min dist
+                Dmin->setPos(pn);
+                Dmin->setDir(n);
             }
         }
     }
@@ -739,27 +742,24 @@ Vec3d Patch::getClosestPoint(Vec3d p) {
     float dmin = 1e6;
     //float _3 = 1.0/3;
     Vec3d Dmin;
-    auto obj = object.lock();
-    if (obj) {
-        for (auto o : obj->getChildren()) {
-            auto geo = dynamic_pointer_cast<VRGeometry>(o);
-            if (!geo) continue;
+    for (auto o : surface->getChildren()) {
+        auto geo = dynamic_pointer_cast<VRGeometry>(o);
+        if (!geo) continue;
 
-            auto g = geo->getMesh()->geo;
-            for (TriangleIterator it = g->beginTriangles(); it != g->endTriangles(); ++it) {
-                Vec3d p0 = Vec3d( it.getPosition(0) );
-                Vec3d p1 = Vec3d( it.getPosition(1) );
-                Vec3d p2 = Vec3d( it.getPosition(2) );
+        auto g = geo->getMesh()->geo;
+        for (TriangleIterator it = g->beginTriangles(); it != g->endTriangles(); ++it) {
+            Vec3d p0 = Vec3d( it.getPosition(0) );
+            Vec3d p1 = Vec3d( it.getPosition(1) );
+            Vec3d p2 = Vec3d( it.getPosition(2) );
 
-                //Vec3d pn = (p0+p1+p2)*_3; // approx with triangle center
-                Vec3d n;
-                Vec3d pn = getClosestOnTriangle(p,n,p0,p1,p2);
+            //Vec3d pn = (p0+p1+p2)*_3; // approx with triangle center
+            Vec3d n;
+            Vec3d pn = getClosestOnTriangle(p,n,p0,p1,p2);
 
-                float d = (p-pn).length();
-                if (d < dmin) {
-                    dmin = d; // get min dist
-                    Dmin = pn;
-                }
+            float d = (p-pn).length();
+            if (d < dmin) {
+                dmin = d; // get min dist
+                Dmin = pn;
             }
         }
     }

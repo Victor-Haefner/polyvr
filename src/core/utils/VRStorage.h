@@ -65,6 +65,8 @@ class VRStorage {
         template<typename T> void save_vec_on_cb(vector<T>* v, string tag, VRStorageCbParams p);
         template<typename T> void save_obj_vec_cb(vector<std::shared_ptr<T> >* v, string tag, bool under, VRStorageCbParams p);
         template<typename T> void load_obj_vec_cb(vector<std::shared_ptr<T> >* v, string tag, bool under, VRStorageCbParams p);
+        template<typename T> void save_store_vec_cb(vector<std::shared_ptr<T> >* v, string tag, VRStorageCbParams p);
+        template<typename T> void load_store_vec_cb(vector<std::shared_ptr<T> >* v, string tag, VRStorageCbParams p);
         template<typename T> void save_obj_cb(std::shared_ptr<T>* v, string tag, VRStorageCbParams p);
         template<typename T> void load_obj_cb(std::shared_ptr<T>* v, string tag, VRStorageCbParams p);
 
@@ -87,8 +89,9 @@ class VRStorage {
 
     public:
 
-        void storeObj(string tag, VRStorage& o);
+        void storeStore(string tag, VRStorage& o);
         void storeMap(string tag, map<string, string>& m);
+        template<typename T> void storeStoreVec(string tag, vector<std::shared_ptr<T>>& v);
         template<typename T> void store(string tag, T* t);
         template<typename T> void storeVec(string tag, vector<T>& v);
         template<typename T> void storeVecVec(string tag, vector<vector<T>>& v);

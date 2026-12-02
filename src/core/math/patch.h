@@ -27,13 +27,19 @@ class Patch : public VRStorage {
             void initVRPolygon();
         };
 
-        // instanciate the template
+        // instantiate the template
         bezVRPolygon<1> bp1;
         bezVRPolygon<2> bp2;
         bezVRPolygon<3> bp3;
         bezVRPolygon<4> bp4;
 
-        VRObjectWeakPtr object;
+        using bez3VRPolygonPtr = shared_ptr<bezVRPolygon<3>>;
+        using bez4VRPolygonPtr = shared_ptr<bezVRPolygon<4>>;
+
+        vector< bez3VRPolygonPtr > bez3Patches;
+        vector< bez4VRPolygonPtr > bez4Patches;
+
+        VRTransformPtr surface;
 
     private:
         Vec3d projectInPlane(Vec3d v, Vec3d n, bool keep_length, bool normalize);
@@ -52,17 +58,19 @@ class Patch : public VRStorage {
 
         static PatchPtr create();
 
-        VRObjectPtr getSurface();
+        VRTransformPtr getSurface();
 
         Vec3d getClosestPoint(Vec3d p);
         PosePtr getClosestPose(Vec3d p);
         float getDistance(Vec3d p);
 
         //iteriert über die flächen der geometrie und macht bezierflächen hin
-        VRObjectPtr fromTriangle(vector<Vec3d> positions, vector<Vec3d> normals, int N, bool wire = false);
-        VRObjectPtr fromQuad(vector<Vec3d> positions, vector<Vec3d> normals, int N, bool wire = false);
-        VRObjectPtr fromFullQuad(vector<Vec3d> positions, vector<Vec3d> normals, vector<Vec3d> handles, int N, bool wire = false);
-        VRObjectPtr fromGeometry(VRGeometryPtr geo, int N, bool wire = false);
+        VRTransformPtr fromTriangle(vector<Vec3d> positions, vector<Vec3d> normals, int N, bool wire = false);
+        VRTransformPtr fromQuad(vector<Vec3d> positions, vector<Vec3d> normals, int N, bool wire = false);
+        VRTransformPtr fromFullQuad(vector<Vec3d> positions, vector<Vec3d> normals, vector<Vec3d> handles, int N, bool wire = false);
+        VRTransformPtr fromGeometry(VRGeometryPtr geo, int N, bool wire = false);
+
+        void recompute(VRStorageContextPtr context = 0);
 };
 
 OSG_END_NAMESPACE;

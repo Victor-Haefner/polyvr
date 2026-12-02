@@ -68,7 +68,7 @@ void VRStorage::storeMap(string tag, map<string, string>& m) {
     storage[tag] = b;
 }
 
-void VRStorage::storeObj(string tag, VRStorage& o) {
+void VRStorage::storeStore(string tag, VRStorage& o) { // untested
     VRStorageBin b;
     b.f1 = VRStoreCb::create("load", [&o, tag](VRStorageCbParams p) { o.loadChildFrom(p.e, tag, p.ctx); });
     b.f2 = VRStoreCb::create("save", [&o, tag](VRStorageCbParams p) { o.saveUnder(p.e, p.p, tag); });
