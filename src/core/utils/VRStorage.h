@@ -87,6 +87,7 @@ class VRStorage {
 
     public:
 
+        void storeObj(string tag, VRStorage& o);
         void storeMap(string tag, map<string, string>& m);
         template<typename T> void store(string tag, T* t);
         template<typename T> void storeVec(string tag, vector<T>& v);

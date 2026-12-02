@@ -14,10 +14,10 @@ using namespace std;
 using namespace OSG;
 
 Patch::Patch() {
-    store("bp1", &bp1);
-    store("bp2", &bp2);
-    store("bp3", &bp3);
-    store("bp4", &bp4);
+    storeObj("bp1", bp1);
+    storeObj("bp2", bp2);
+    storeObj("bp3", bp3);
+    storeObj("bp4", bp4);
 }
 
 Patch::~Patch() {}
