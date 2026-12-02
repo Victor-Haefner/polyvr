@@ -1623,6 +1623,7 @@ target_sources(polyvr PRIVATE src/core/utils/VRMutex.cpp)
 target_sources(polyvr PRIVATE src/core/utils/VRScheduler.cpp)
 target_sources(polyvr PRIVATE src/core/utils/xml.cpp)
 target_sources(polyvr PRIVATE src/core/utils/png.cpp)
+target_sources(polyvr PRIVATE src/core/utils/WordWrap.cpp)
 endif()
 
 if(TRUE) # ok
@@ -1677,6 +1678,9 @@ target_sources(polyvr PRIVATE src/addons/Engineering/Wiring/VRElectricVisualizat
 target_sources(polyvr PRIVATE src/addons/Engineering/Programming/VRSCLEngine.cpp)
 target_sources(polyvr PRIVATE src/addons/Engineering/Space/VRRocketExhaust.cpp)
 target_sources(polyvr PRIVATE src/addons/Engineering/Space/VRSpaceMission.cpp)
+target_sources(polyvr PRIVATE src/addons/LLM/VRPolyAI.cpp)
+target_sources(polyvr PRIVATE src/addons/LLM/VRPyLLM.cpp)
+target_sources(polyvr PRIVATE src/addons/LLM/VRLLM.cpp)
 target_sources(polyvr PRIVATE src/addons/Semantics/Reasoning/VROntologyRule.cpp)
 target_sources(polyvr PRIVATE src/addons/Semantics/Reasoning/VRReasoner.cpp)
 target_sources(polyvr PRIVATE src/addons/Semantics/Reasoning/VROWLExport.cpp)

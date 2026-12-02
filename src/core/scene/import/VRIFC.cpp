@@ -414,7 +414,6 @@ class IFCLoader {
             //Logger::Verbosity( Logger::LOG_WARNING );
             //Logger::Verbosity( Logger::LOG_ERROR );
 
-
             IfcParse::IfcFile file;
             try {
                 if (!file.Init(path)) { cout << "Unable to parse .ifc file: " << path << endl; return; }
@@ -504,7 +503,6 @@ class IFCLoader {
 void OSG::loadIFC(string path, VRTransformPtr res) {
    IFCLoader ifc;
    ifc.load(path, res);
-
 }
 
 #endif
