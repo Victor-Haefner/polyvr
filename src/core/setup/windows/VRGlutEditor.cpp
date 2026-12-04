@@ -285,7 +285,17 @@ void VRGlutEditor::save(XMLElementPtr node) { VRWindow::save(node); }
 void VRGlutEditor::load(XMLElementPtr node) { VRWindow::load(node); }
 
 void VRGlutEditor::getsFocus(int wID) {
+    const bool leavingScene = winGL && focusedWinID == winGL->winID && wID != focusedWinID;
     focusedWinID = wID;
+    if (leavingScene) {
+        if (auto keyboard = getKeyboard()) {
+            for (int key : {GLUT_KEY_SHIFT_L, GLUT_KEY_SHIFT_R, GLUT_KEY_CTRL_L,
+                            GLUT_KEY_CTRL_R, GLUT_KEY_ALT_L, GLUT_KEY_ALT_R}) {
+                if (keyboard->b_state(256 + key)) keyboard->keyboard_special(key, false, 0, 0);
+            }
+        }
+    }
+
     string winName = "Unknown";
     if (winGL && wID == winGL->winID) winName = "GL";
     if (winUI && wID == winUI->winID) winName = "uiMain";
@@ -327,9 +337,12 @@ void VRGlutEditor::onKeyboard(int c, bool d, bool s, int x, int y) {
 
 void VRGlutEditor::handleRelayedKey(int key, int state, bool special) {
     //cout << "handleRelayedKey, spacial? " << special << ", key: " << key << ", state: " << state << ", has focus? " << glViewFocussed << endl;
-    if (focusedWinID != winGL->winID) return;
     auto k = getKeyboard();
     if (!k) return;
+    if (focusedWinID != winGL->winID) {
+        const bool modifier = special && key >= GLUT_KEY_SHIFT_L && key <= GLUT_KEY_ALT_R;
+        if (!modifier || state || !k->b_state(256 + key)) return;
+    }
     if (special) k->keyboard_special(key, state, 0, 0, 1);
     else k->keyboard(key, state, 0, 0, 1);
 }
