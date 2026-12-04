@@ -2,6 +2,7 @@
 #define VRTHREADMANAGER_H_INCLUDED
 
 #include <OpenSG/OSGConfig.h>
+#include <atomic>
 #include <map>
 #include <memory>
 
@@ -31,8 +32,8 @@ class VRThread {
         BarrierRefPtr selfSyncBarrier;
         shared_ptr<ChangeList> initCl = 0;
         string name;
-        bool control_flag = false;
-        int status = 0;
+        std::atomic<bool> control_flag{false};
+        std::atomic<int> status{0};
         VRThreadCbWeakPtr fkt;
         int aspect = 0;
         /** last frame time stamp**/
