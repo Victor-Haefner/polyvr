@@ -118,21 +118,22 @@ void VRThreadManager::stopAllThreads() {
 #endif
 }
 
-void VRThreadManager::stopThread(int id, int tries) {
+bool VRThreadManager::stopThread(int id, int tries) {
     //cout << " VRThreadManager::stopThread " << id << endl;
-    if (threads.count(id) == 0) return;
+    if (threads.count(id) == 0) return true;
     VRThreadPtr t = threads[id];
     t->control_flag = false;
 
     int k = 0;
     while (t->status != 2) {
-        if (k == tries) { cout << "Warning: thread " << id << " won't stop" << endl; return; }
+        if (k == tries) { cout << "Warning: thread " << id << " won't stop" << endl; return false; }
         k++;
         osgSleep(10);
     }
 
     if (t->std_thread) { t->std_thread->join(); t->std_thread.reset(); }
     threads.erase(id);
+    return true;
 }
 
 void VRThreadManager::setThreadName(string name) {

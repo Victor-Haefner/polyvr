@@ -58,7 +58,7 @@ class VRThreadManager {
         VRThreadPtr getThread(int id);
 
         void waitThread(int id);
-        void stopThread(int id, int tries = 100);
+        bool stopThread(int id, int tries = 100);
         void stopAllThreads();
         void killThread(int id);
 
