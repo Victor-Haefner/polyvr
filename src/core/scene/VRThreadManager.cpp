@@ -104,10 +104,15 @@ void VRThreadManager::stopAllThreads() {
         osgSleep(10);
     }
 
-    if (threads.size() > 0) cout << "VRThreadManager::stopAllThreads, kill " << threads.size() << " remaining threads!" << endl;
-    for (auto t : threads) t.second->std_thread->detach();
-    threads.clear(); // kills remaining threads!
-    cout << " VRThreadManager all stopped " << endl;
+    if (!threads.empty()) {
+        cout << "VRThreadManager::stopAllThreads, detaching " << threads.size() << " remaining threads" << endl;
+        for (const auto& t : threads) {
+            t.second->std_thread->detach();
+            t.second->std_thread.reset();
+        }
+        threads.clear();
+        cout << " .. all threads stopped " << endl;
+    }
 #endif
 }
 
