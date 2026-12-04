@@ -775,7 +775,7 @@ static KeyboardCode CefKeyFromGlut(int key) {
         case 44:                        return VKEY_OEM_COMMA;
         case 45:                        return VKEY_OEM_MINUS;
         case 46:                        return VKEY_OEM_PERIOD;
-        case 47:                        return VKEY_OEM_2;
+        case '/': case '?':             return VKEY_OEM_2;
         case 59:                        return VKEY_OEM_1;
         case 61:                        return VKEY_OEM_PLUS;
         case 91:                        return VKEY_OEM_4;
