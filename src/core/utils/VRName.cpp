@@ -144,90 +144,93 @@ class VRNameManager {
 };
 
 VRNameManager nmgr;
-void VRName::printInternals() { nmgr.print(); }
-
-VRNameSpace* VRName::getNameSpace() { return nameSpace; }
-
-VRNameSpace* VRName::setNameSpace(string s) {
-    if (!namespacesValid) return 0;
-
-    nameSpaceName = s;
-    if (nameSpace) {
-        if(nameSpace->nspace == s) return nameSpace;
-        nameSpace->removeName(base_name, name_suffix);
-    }
-
-    nameSpace = nmgr.getNameSpace(s);
-    if (base_name != "") {
-        string tmp = base_name;
-        base_name = "";
-        setName(tmp);
-    }
-    return nameSpace;
-}
-
-VRNameSpace* VRName::resetNameSpace() { return setNameSpace("__global__"); }
-
-void VRName::compileName(bool expectUnique) {
-    if (!namespacesValid) return;
-    if (!nameSpace) setNameSpace(nameSpaceName);
-
-    if (expectUnique) { // when loading it may happen that suffixes are redundant
-        auto& d = nameSpace->nameDict;
-        if (!d.count(base_name)) d[base_name] = VRNamePool();
-        if (d[base_name].has(name_suffix)) name_suffix = d[base_name].get(); // get new suffix
-    }
-
-    name = nameSpace->compileName(base_name, name_suffix);
-}
-
-string VRName::setName(string name) {
-    if (!namespacesValid) return "";
-    if (!nameSpace) setNameSpace(nameSpaceName);
-    nameSpace->applyFilter(name);
-    if (base_name == name && name_suffix == 0) return this->name; // already named like that, return
-    nameSpace->removeName(base_name, name_suffix); // check if already named, remove old name from dict
-    if (name == "") return "";
-
-    if (nameSpace->unique) {
-        // check if passed name has a base|separator|suffix structure
-        auto vs = splitString(name, nameSpace->separator);
-        if (vs.size() > 1) {
-            string last = *vs.rbegin();
-            bool isNumber = (last.find_first_not_of( "0123456789" ) == string::npos);
-            if (isNumber) {
-                base_name = vs[0];
-                for (unsigned int i=1; i<vs.size()-1; i++) base_name += nameSpace->separator + vs[i];
-                name_suffix = nameSpace->getSuffix(base_name, toInt(last));
-                compileName();
-                return this->name;
-            }
-        }
-        base_name = name;
-        name_suffix = nameSpace->getSuffix(base_name);
-    } else {
-        base_name = name;
-    }
-
-    compileName();
-    return this->name;
-}
-
-string VRName::getName() { return name; }
-string VRName::getBaseName() { return base_name; }
-int VRName::getNameSuffix() { return name_suffix; }
 
 VRName::VRName() {
     store("name_suffix", &name_suffix);
     store("base_name", &base_name);
     store("name_space", &nameSpaceName);
 
-    regStorageSetupFkt( VRStorageCb::create("name_update", bind(&VRName::setup, dynamic_cast<VRName*>(this), placeholders::_1)) );
+    regStorageSetupFkt(VRStorageCb::create("name_update", bind(&VRName::setup, dynamic_cast<VRName*>(this), placeholders::_1)));
 }
 
-VRName::~VRName() { setName(""); }
+VRName::~VRName() { doUnregister(); }
+
+void VRName::printInternals() { nmgr.print(); }
+VRNameSpace* VRName::getNameSpace() { return nameSpace; }
+VRNameSpace* VRName::resetNameSpace() { return setNameSpace("__global__"); }
+string VRName::getName() { return name; }
+string VRName::getBaseName() { return base_name; }
+int VRName::getNameSuffix() { return name_suffix; }
+
+void VRName::doRegister() {
+    if (!namespacesValid) return;
+    doUnregister();
+    if (!nameSpace) nameSpace = nmgr.getNameSpace(nameSpaceName);
+    if (base_name == "") { name = "";  return; }
+    name = nameSpace->compileName(base_name, name_suffix);
+    if (nameSpace->unique) {
+        registeredBaseName = base_name;
+        registeredSuffix = name_suffix;
+        registeredNameSpace = nameSpace;
+    }
+}
+
+void VRName::doUnregister() {
+    if (!namespacesValid) return;
+    if (!registeredNameSpace) return;
+    registeredNameSpace->removeName(registeredBaseName, registeredSuffix);
+    registeredNameSpace = 0;
+}
+
+VRNameSpace* VRName::setNameSpace(string s) {
+    if (!namespacesValid) return 0;
+    nameSpaceName = s;
+    if (nameSpace && nameSpace->nspace == s) return nameSpace;
+    doUnregister();
+    nameSpace = nmgr.getNameSpace(s);
+    if (nameSpace->unique && !base_name.empty()) name_suffix = nameSpace->getSuffix(base_name, name_suffix);
+    doRegister();
+    return nameSpace;
+}
+
+string VRName::setName(string name) {
+    if (!namespacesValid) return "";
+    if (!nameSpace) nameSpace = nmgr.getNameSpace(nameSpaceName);
+    nameSpace->applyFilter(name);
+    if (this->name == name) return this->name; // already named like that, return
+
+    doUnregister();
+    base_name = name;
+    name_suffix = 0;
+
+    if (nameSpace->unique && !name.empty()) {
+        int hint = -1;
+
+        // check if passed name has a base|separator|suffix structure
+        auto vs = splitString(name, nameSpace->separator);
+        if (vs.size() > 1) {
+            string last = *vs.rbegin();
+            bool isNumber = !last.empty() && (last.find_first_not_of( "0123456789" ) == string::npos);
+            if (isNumber) {
+                hint = toInt(last);
+                base_name = vs[0];
+                for (unsigned int i=1; i<vs.size()-1; i++) base_name += nameSpace->separator + vs[i];
+            }
+        }
+
+        name_suffix = nameSpace->getSuffix(base_name, hint);
+    }
+
+    doRegister();
+    return this->name;
+}
 
 void VRName::setup(VRStorageContextPtr context) {
-    compileName( context ? context->checkUniqueNaming : 1 );
+    if (!namespacesValid) return;
+    doUnregister();
+    nameSpace = nmgr.getNameSpace(nameSpaceName);
+    bool expectUnique = context ? context->checkUniqueNaming : 1;
+    if (expectUnique && nameSpace->unique && !base_name.empty()) name_suffix = nameSpace->getSuffix(base_name, name_suffix);
+    doRegister();
 }
 

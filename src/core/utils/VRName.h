@@ -43,6 +43,14 @@ class VRName : public VRStorage {
         string nameSpaceName = "__global__";
         VRNameSpace* nameSpace = 0;
 
+        // needed because storage overwrites state above
+        VRNameSpace* registeredNameSpace = 0;
+        string registeredBaseName;
+        int registeredSuffix = 0;
+
+        void doRegister();
+        void doUnregister();
+
     public:
         VRName();
         ~VRName();
@@ -56,7 +64,6 @@ class VRName : public VRStorage {
         int getNameSuffix();
         VRNameSpace* getNameSpace();
 
-        void compileName(bool expectUnique = false);
         void setup(VRStorageContextPtr context);
 
         static void printInternals();
