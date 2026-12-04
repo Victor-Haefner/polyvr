@@ -1,3 +1,14 @@
+#ifdef _WIN32
+#undef WINVER
+#undef _WIN32_WINNT
+
+#define WINVER 0x0A00
+#define _WIN32_WINNT 0x0A00
+
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 #include <OpenSG/OSGGLUT.h>
 #include <GL/freeglut.h>
 
@@ -246,6 +257,10 @@ void VRGlutEditor::initGlut() {
     if (glutInititated) return;
     glutInititated = true;
     cout << " init GLUT (VRGlutEditor)";
+
+#ifdef _WIN32
+    SetProcessDPIAware();
+#endif
 
     putenv((char*)"__GL_SYNC_TO_VBLANK=1");
     glutInit(&VROptions::get()->argc, VROptions::get()->argv);
