@@ -93,15 +93,17 @@ void VRThreadManager::stopAllThreads() {
     int count = 0;
     while(threads.size() > 0) {
         if (count == 100) break;
-        for (auto t : threads) {
-            //cout << "wait for " << t.second->name << " ID " << t.second->ID << " c " << count << endl;
-            if (t.second->status == 2) {
-                if (t.second->std_thread) { t.second->std_thread->join(); t.second->std_thread.reset(); }
-                threads.erase(t.first); break;
+        auto _threads = threads;
+        for (auto t : _threads) {
+            if (t.second->status != 2) continue;
+            if (t.second->std_thread) {
+                t.second->std_thread->join();
+                t.second->std_thread.reset();
             }
+            threads.erase(t.first);
         }
         count++;
-        osgSleep(10);
+        if (!threads.empty()) osgSleep(10);
     }
 
     if (!threads.empty()) {
@@ -179,11 +181,13 @@ void VRThreadManager::runLoop(VRThreadWeakPtr wt) {
 
     t->status = 1;
 
-    do if (t = wt.lock()) if (auto f = t->fkt.lock()) (*f)(t);
-    while(t->control_flag);
+    do {
+        auto f = t->fkt.lock();
+        if (!f) break;
+        (*f)(t);
+    } while (t->control_flag);
 
     t->osg_t = 0; // avoid double free
-
     t->status = 2;
 }
 
