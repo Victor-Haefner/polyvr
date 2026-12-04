@@ -43,25 +43,27 @@ struct VRNamePool {
     }
 
     void add(int i) {
-        for (auto itr1 = ranges.begin(); itr1 != ranges.end(); itr1++) {
-            if (itr1->first <= i && itr1->second >= i) return; // already present
-            if (itr1->second <= i-1) {
-                auto itr2 = itr1; itr2++;
-                if (itr1->second == i-1) { // extend range at end
-                    itr1->second = i;
-                    mergeTest(itr1);
-                } else if (itr2->first == i+1) {  // extend range at beginning
-                    itr2->first = i;
-                    mergeTest(itr1);
-                } else ranges.insert(++itr1, make_pair(i,i));
-                return;
-            }
+        if (i < 0) return;
+
+        for (auto itr = ranges.begin(); itr != ranges.end(); itr++) {
+            int a = itr->first;
+            int b = itr->second;
+            if (i >= a && i <= b) return;  // already present
+            if (i < a - 1) { ranges.insert(itr, make_pair(i, i)); return; } // insert as new range before current range
+            if (i == a - 1) { itr->first = i; mergeTest(itr); return; } // extend current range at beginning
+            if (i == b + 1) { itr->second = i; mergeTest(itr); return; } // extend range at end
         }
+
+        ranges.push_back(make_pair(i, i)); // append new range
     }
 
     void sub(int i) {
+        if (i < 0) return;
+
         for (auto itr = ranges.begin(); itr != ranges.end(); itr++) {
+            if (i < itr->first) return;
             if (itr->first <= i && itr->second >= i) {
+                if (itr->first == itr->second) { ranges.erase(itr); return; }
                 if (itr->first == i) { itr->first++; return; }
                 if (itr->second == i) { itr->second--; return; }
                 auto np = make_pair(i+1, itr->second);
@@ -83,9 +85,8 @@ struct VRNamePool {
 VRNameSpace::VRNameSpace(string nspace) : nspace(nspace) {}
 
 int VRNameSpace::getSuffix(const string& base, const int& hint) {
-    if (!nameDict.count(base)) nameDict[base] = VRNamePool();
     auto& pool = nameDict[base];
-    if (hint != -1) if (!pool.has(hint)) return hint;
+    if (hint != -1 && !pool.has(hint)) return hint;
     return pool.get();
 }
 
@@ -97,7 +98,6 @@ string VRNameSpace::compileName(const string& base, const int& suffix) {
     if (!unique) return base;
     string name = base;
     if (suffix > 0) name += separator + toString(suffix);
-    if (!nameDict.count(base)) nameDict[base] = VRNamePool();
     nameDict[base].add(suffix);
     return name;
 }
@@ -110,9 +110,14 @@ void VRNameSpace::applyFilter(string& name) {
     for (char c : filter) replace(name.begin(), name.end(),c,filter_rep);
 }
 
-int VRNameSpace::getNameNumber() { // TODO: currently the number of ranges!
+int VRNameSpace::getNameNumber() {
     int N = 0;
-    for (auto n : nameDict) N += n.second.ranges.size();
+    for (const auto& n : nameDict) {
+        for (const auto& r : n.second.ranges) {
+            int first = max(0, r.first);
+            if (r.second >= first) N += r.second - first + 1;
+        }
+    }
     return N;
 }
 
