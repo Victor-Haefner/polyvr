@@ -219,7 +219,10 @@ VRThreadPtr VRThreadManager::getThread(int id) {
 
 void VRThreadManager::waitThread(int id) {
     if (threads.count(id) == 0) return;
-    threads[id]->std_thread->join();
+    auto& worker = threads[id]->std_thread;
+    if (!worker) return;
+    worker->join();
+    worker.reset();
 }
 
 void VRThreadManager::killThread(int id) {
