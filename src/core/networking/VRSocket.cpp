@@ -158,19 +158,15 @@ class HTTPServer {
             //if (auto t = wt.lock()) if (t->control_flag == false) return;
         }
 
-        void close() {
-            //cout << "  HTTPServer::close" << endl;
+        bool close() {
             if (server) {
-                //cout << "   HTTPServer::close stop thread " << threadID << endl;
                 auto sm = VRSceneManager::get();
-                if (sm) sm->stopThread(threadID);
-                //cout << "   HTTPServer::close mg_mgr_free server" << endl;
+                if (sm && !sm->stopThread(threadID)) return false;
                 mg_mgr_free(server);
-                //cout << "   HTTPServer::close delete server" << endl;
                 delete server;
             }
             server = 0;
-            //cout << "   HTTPServer::close done" << endl;
+            return true;
         }
 
         void websocket_send(int id, string message) {
@@ -498,7 +494,7 @@ void VRSocket::update() {
     run = false;
     //shutdown(socketID, SHUT_RDWR);
     if (auto sm = VRSceneManager::get()) sm->stopThread(threadID);
-    if (http_serv) http_serv->close();
+    if (http_serv && !http_serv->close()) return;
 
     sig->setName("on_" + name + "_" + type);
 

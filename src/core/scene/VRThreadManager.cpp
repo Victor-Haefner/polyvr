@@ -233,12 +233,6 @@ void VRThreadManager::waitThread(int id) {
     if (!worker) return;
     worker->join();
     worker.reset();
-}
-
-void VRThreadManager::killThread(int id) {
-    if (threads.count(id) == 0) return;
-    cout << "\nKILL THREAD " << id << endl;
-    if (threads[id]->std_thread) { threads[id]->std_thread->join(); threads[id]->std_thread.reset(); }
     threads.erase(id);
 }
 
