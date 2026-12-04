@@ -34,20 +34,22 @@ VRPyGilGuard::~VRPyGilGuard() {
 }
 
 void VRPyBase::registerModule(PyTypeObject* typeRef, string name, PyObject* mod, vector<PyTypeObject*> tp_bases) {
-    size_t Nb = tp_bases.size();
+    if (!(typeRef->tp_flags & Py_TPFLAGS_READY)) {
+        size_t Nb = tp_bases.size();
 
-    if (Nb == 1) {
-        typeRef->tp_base = tp_bases[0];
-    } else if (Nb > 1) {
-        PyObject* types = PyTuple_New(Nb);
-        for (size_t i=0; i<Nb; i++) {
-            Py_INCREF(tp_bases[i]);
-            PyTuple_SetItem(types, i, (PyObject*)tp_bases[i]);
+        if (Nb == 1) {
+            typeRef->tp_base = tp_bases[0];
+        } else if (Nb > 1) {
+            PyObject* types = PyTuple_New(Nb);
+            for (size_t i=0; i<Nb; i++) {
+                Py_INCREF(tp_bases[i]);
+                PyTuple_SetItem(types, i, (PyObject*)tp_bases[i]);
+            }
+            typeRef->tp_bases = types;
         }
-        typeRef->tp_bases = types;
-    }
 
-    if ( PyType_Ready(typeRef) < 0 ) { cout << "\nERROR! could not register " << name << endl; return; }
+        if ( PyType_Ready(typeRef) < 0 ) { cout << "\nERROR! could not register " << name << endl; return; }
+    }
     Py_INCREF(typeRef);
     PyModule_AddObject(mod, name.c_str(), (PyObject*)typeRef);
 }

@@ -123,26 +123,26 @@ VRScriptManager::~VRScriptManager() {
     cout << "VRScriptManager destroyed\n";
     blockScriptThreads();
     scripts.clear();
-    if (PyErr_Occurred() != NULL) PyErr_Print();
-    //Py_XDECREF(pModBase);
-    if (PyErr_Occurred() != NULL) PyErr_Print();
-
-    clearModule(pModVR); // helps with fixing cycles
+    if (PyErr_Occurred()) PyErr_Print();
     cleanupPyCallbacks();
 
-    int N = Py_REFCNT(pModVR);
-    for (int i=1; i<N; i++) Py_DECREF(pModVR); // reduce the count to 1, clear pModVR in Py_Finalize
+    PyObject* sysModules = PyImport_GetModuleDict();
+    auto unregisterModule = [sysModules](const string& name, PyObject* module) {
+        if (module && PyDict_GetItemString(sysModules, name.c_str()) == module) {
+            PyDict_DelItemString(sysModules, name.c_str());
+        }
+    };
 
-    //Py_DECREF(pModVR);
-    //clear_sys_modules();
-    //clear_global_objects();
-    //clear_all_objects();
-    //checkGarbageCollection();
+    for (const auto& entry : modules) unregisterModule("VR." + entry.first, entry.second);
+    unregisterModule("VR", pModVR);
+    unregisterModule("PolyVR_base", pModBase);
 
-    PyErr_Clear();
-    cout << " VRScriptManager Py_Finalize\n";
-    Py_Finalize();
-    VRPyBase::err = 0;
+    if (pGlobal) PyDict_Clear(pGlobal);
+    if (pModVR) clearModule(pModVR);
+    Py_XDECREF(pGlobal);
+    Py_XDECREF(pModBase);
+    Py_XDECREF(pModVR);
+    Py_CLEAR(VRPyBase::err);
 }
 
 int VRScriptManager::getNScripts() { return scripts.size(); }
@@ -386,53 +386,53 @@ static struct PyModuleDef VRModDef = {
     VRSceneGlobals::methods              // method table
 };
 
-PyMODINIT_FUNC PyInit_VR(void) {
-    auto s = VRScene::getCurrent();
-    return s ? s->getGlobalModule() : 0;
-}
-
 void VRScriptManager::initPyModules() {
     cout << " initPyModules" << endl;
+
+    if (!Py_IsInitialized()) { // resused across scenes
 #if defined(WASM) || defined(WIN32)
-    Py_NoSiteFlag = 1;
+        Py_NoSiteFlag = 1;
 #endif
-    PyImport_AppendInittab("VR", PyInit_VR);
+        Py_Initialize();
 
-    Py_Initialize();
-
-    cout << "  Py_Initialize done" << endl;
-    wchar_t* wargv[1];
-    wargv[0] = Py_DecodeLocale("PolyVR", NULL);
-    PySys_SetArgv(1, wargv);
-    PyMem_RawFree(wargv[0]);
+        wchar_t* wargv[1];
+        wargv[0] = Py_DecodeLocale("PolyVR", NULL);
+        PySys_SetArgv(1, wargv);
+        PyMem_RawFree(wargv[0]);
 
 #ifndef WASM
-    PyEval_InitThreads();
-    cout << "  PyEval_InitThreads done" << endl;
+        PyEval_InitThreads();
 #endif
+        PyRun_SimpleString(
+            "import sys\n"
+            "sys.path.append('.')\n"
+            "sys.path.append('cython/')\n"
+        );
+    }
+
     VRPyBase::err = PyErr_NewException((char *)"VR.Error", NULL, NULL);
 
     pGlobal = PyDict_New();
 
     //Create a new module object
-    pModBase = PyImport_AddModule("PolyVR_base");
+    pModBase = PyModule_New("PolyVR_base");
+    PyDict_SetItemString(PyImport_GetModuleDict(), "PolyVR_base", pModBase);
     PyModule_AddStringConstant(pModBase, "__file__", "");
     pLocal = PyModule_GetDict(pModBase); //Get the dictionary object from my module so I can pass this to PyRun_String
 
     PyDict_SetItemString(pLocal, "__builtins__", PyEval_GetBuiltins());
     PyDict_SetItemString(pGlobal, "__builtins__", PyEval_GetBuiltins());
-    //VRPyListMath::init(pModBase);
-    cout << "  Added module PolyVR_base" << endl;
-
-    PyObject* sys_path = PySys_GetObject((char*)"path");
-    PyList_Append(sys_path, PyUnicode_FromString(".") );
-
     pModVR = PyModule_Create(&VRModDef);
     if (!pModVR) {
         cout << "PyModule_Create of pModVR failed!" << endl;
         return;
     }
-    PyObject_SetAttrString(pModVR, "__path__", PyList_New(0)); // module becomes a package
+    PyObject* path = PyList_New(0);
+    if (!path) return;
+    int pathResult = PyObject_SetAttrString(pModVR, "__path__", path);
+    Py_DECREF(path);
+    if (pathResult < 0) return;
+    if (PyDict_SetItemString(PyImport_GetModuleDict(), "VR", pModVR) < 0) return;
 
     VRSceneModules sceneModules;
     sceneModules.setup(this, pModVR);
@@ -443,10 +443,6 @@ void VRScriptManager::initPyModules() {
         redirectPyOutput("stderr", "Errors");
 	}
 
-    PyRun_SimpleString( // add cython local path to python search path
-        "import sys\n"
-        "sys.path.append('cython/')\n"
-    );
 }
 
 PyObject* VRScriptManager::newModule( string name, PyMethodDef* methods, string doc) {
@@ -502,71 +498,51 @@ string VRScriptManager::getPyVRDescription(string mod, string type) {
 
 vector<string> VRScriptManager::getPyVRMethods(string mod, string type) {
     vector<string> res;
-    if (moduleTypes.count(mod) == 0) { cout << "VRScriptManager::getPyVRMethods - Module " << mod << " not found\n"; return res; }
-    if (moduleTypes[mod].count(type) == 0 && type != "globals") { cout << "Method " << type << " not found\n"; return res; }
-    PyObject* dict = PyModule_GetDict(pModVR);
+    if (moduleTypes.count(mod) == 0) return res;
+    const bool globals = type == "globals";
+    if (globals && (mod != "VR" || !pModVR)) return res;
+    if (!globals && moduleTypes[mod].count(type) == 0) return res;
+
+    VRPyGilGuard gilGuard;
+    PyObject* dict = globals ? PyModule_GetDict(pModVR) : moduleTypes[mod][type]->tp_dict;
     PyObject *key, *value;
     Py_ssize_t pos = 0;
-
-    if (type == "globals") {
-        if (mod != "VR") return res;
-        while (PyDict_Next(dict, &pos, &key, &value)) {
-            string name = PyUnicode_AsUTF8(key);
-            if (name[0] == '_' && name[1] == '_') continue;
-            if (PyCFunction_Check(value)) res.push_back(name);
-        }
-
-        sort (res.begin(), res.end());
-        return res;
+    while (dict && PyDict_Next(dict, &pos, &key, &value)) {
+        if (!PyUnicode_Check(key) || (globals && !PyCFunction_Check(value))) continue;
+        Py_ssize_t length;
+        const char* name = PyUnicode_AsUTF8AndSize(key, &length);
+        if (!name) { PyErr_Clear(); continue; }
+        if (length >= 2 && name[0] == '_' && name[1] == '_') continue;
+        res.emplace_back(name, length);
     }
 
-    dict = moduleTypes[mod][type]->tp_dict;
-    pos = 0;
-    while (PyDict_Next(dict, &pos, &key, &value)) {
-        string name = PyUnicode_AsUTF8(key);
-        if (name[0] == '_' && name[1] == '_') continue;
-        res.push_back(name);
-    }
-
-    sort (res.begin(), res.end());
+    sort(res.begin(), res.end());
     return res;
 }
 
 string VRScriptManager::getPyVRMethodDoc(string mod, string type, string method) {
-    if (moduleTypes.count(mod) == 0) { cout << "Module " << mod << " not found\n"; return ""; }
-    if (moduleTypes[mod].count(type) == 0 && type != "globals") { cout << "VRScriptManager::getPyVRMethodDoc - Method " << type << " not found\n"; return ""; }
-    string res;
+    if (moduleTypes.count(mod) == 0) return "";
+    const bool globals = type == "globals";
+    if (globals && (mod != "VR" || !pModVR)) return "";
+    if (!globals && moduleTypes[mod].count(type) == 0) return "";
 
-    PyObject* dict = PyModule_GetDict(pModVR);
-    PyObject *key, *meth;
-    Py_ssize_t pos = 0;
+    VRPyGilGuard gilGuard;
+    PyObject* dict = globals ? PyModule_GetDict(pModVR) : moduleTypes[mod][type]->tp_dict;
+    if (!dict) return "";
 
-    if (type == "globals") {
-        if (mod != "VR") return res;
-        while (PyDict_Next(dict, &pos, &key, &meth)) {
-            string name = PyUnicode_AsUTF8(key);
-            if (method != name) continue;
-            if (!PyCFunction_Check(meth)) continue;
-            PyCFunctionObject* cfo =  (PyCFunctionObject*)meth;
-            return cfo->m_ml->ml_doc;
-        }
+    PyObject* key = PyUnicode_FromStringAndSize(method.data(), method.size());
+    if (!key) { PyErr_Clear(); return ""; }
+    PyObject* value = PyDict_GetItem(dict, key);
+    Py_DECREF(key);
+    if (!value) return "";
+
+    const char* doc = nullptr;
+    if (globals && PyCFunction_Check(value)) {
+        doc = reinterpret_cast<PyCFunctionObject*>(value)->m_ml->ml_doc;
+    } else if (!globals && Py_IS_TYPE(value, &PyMethodDescr_Type)) {
+        doc = reinterpret_cast<PyMethodDescrObject*>(value)->d_method->ml_doc;
     }
-
-    pos = 0;
-    dict = moduleTypes[mod][type]->tp_dict;
-    while (PyDict_Next(dict, &pos, &key, &meth)) {
-        string name = PyUnicode_AsUTF8(key);
-        if (method != name) continue;
-
-        string ty = meth->ob_type->tp_name;
-        if (ty != "method_descriptor") continue;
-
-        PyMethodDescrObject* md = (PyMethodDescrObject*)meth;
-        res = md->d_method->ml_doc;
-        break;
-    }
-
-    return res;
+    return doc ? doc : "";
 }
 
 void VRScriptManager::allowScriptThreads() {

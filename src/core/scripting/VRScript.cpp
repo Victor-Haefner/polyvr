@@ -203,6 +203,11 @@ VRScript::VRScript(string _name) {
 }
 
 VRScript::~VRScript() {
+    if (fkt) {
+        VRPyGilGuard gilGuard;
+        Py_CLEAR(fkt);
+    }
+
     for (auto t : trigs) {
         if (t->trigger == "on_scene_close") VRSceneManager::get()->getSignal_on_scene_close()->sub(cbfkt_sys);
     }
@@ -330,7 +335,7 @@ void VRScript::setArguments(vector<string> vals) {
 
 void VRScript::setName(string n) { clean(); VRName::setName(n); update(); }
 void VRScript::setSource(string s) { source = s; }
-void VRScript::setFunction(PyObject* fkt) { this->fkt = fkt; }
+void VRScript::setFunction(PyObject* function) { Py_XSETREF(fkt, function); }
 void VRScript::setCore(string core) { clean(); this->core = core; update(); }
 void VRScript::setType(string type) { clean(); this->type = type; update(); }
 void VRScript::setHTMLHost(string server) { clean(); this->server = server; update(); }
@@ -533,9 +538,9 @@ void VRScript::compile( PyObject* pGlobal, PyObject* pModVR ) {
     PyObject* pCode = Py_CompileString(getScript().c_str(), name.c_str(), Py_file_input);
     if (!pCode) { pyErrPrint("Syntax"); return; }
     PyObject* pValue = PyEval_EvalCode(pCode, pGlobal, PyModule_GetDict(pModVR));
+    Py_DECREF(pCode);
     pyErrPrint("Errors");
     if (!pValue) return;
-    Py_DECREF(pCode);
     Py_DECREF(pValue);
     setFunction( PyObject_GetAttrString(pModVR, name.c_str()) );
 }
@@ -795,7 +800,7 @@ void VRScript::exportForWasm() {
 	itr = core.find("websocket.onclose"); // close the comment to disable the websocket
 	if (itr != string::npos) {
 	    auto itr2 = core.find("\n", itr);
-	    if (itr2 != string::npos) core.insert(itr2, "*\/");
+	    if (itr2 != string::npos) core.insert(itr2, "*/");
 	}
 
 	ofstream out(pathOut);
