@@ -316,11 +316,11 @@ void VRGlutEditor::onKeyboard(int c, bool d, bool s, int x, int y) {
             if (fullscreen) setFullscreen(false); // ESC
             if (maximized) setMaximized(false); // ESC
         }
-        if (focusedWinID != winGL->winID) { if (signal) signal("relayedKeySignal", {{"key",toString(c)},{"state",toString(s)}}); }
+        if (focusedWinID != winGL->winID) { if (signal) signal("relayedKeySignal", {{"key",toString(c)},{"state",toString(d)}}); }
         else if (auto k = getKeyboard()) k->keyboard(c, d, x, y, 1);
     } else {
         if (!d && c == 11) setFullscreen(!fullscreen); // F11
-        if (focusedWinID != winGL->winID) { if (signal) signal("relayedSpecialKeySignal", {{"key",toString(c)},{"state",toString(s)}}); }
+        if (focusedWinID != winGL->winID) { if (signal) signal("relayedSpecialKeySignal", {{"key",toString(c)},{"state",toString(d)}}); }
         else if (auto k = getKeyboard()) k->keyboard_special(c, d, x, y, 1);
     }
 }
