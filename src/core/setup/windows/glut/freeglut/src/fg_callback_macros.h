@@ -160,6 +160,7 @@
 #define EXPAND_WCB_SUB_Motion(args) EXPAND_WCB_TWO args
 #define EXPAND_WCB_SUB_Passive(args) EXPAND_WCB_TWO args
 #define EXPAND_WCB_SUB_Entry(args) EXPAND_WCB_ONE args
+#define EXPAND_WCB_SUB_KeyboardFocusLost(args) EXPAND_WCB_ZERO args
 #define EXPAND_WCB_SUB_WindowStatus(args) EXPAND_WCB_ONE args
 #define EXPAND_WCB_SUB_Joystick(args) EXPAND_WCB_FOUR args
 #define EXPAND_WCB_SUB_OverlayDisplay(args) EXPAND_WCB_ZERO args

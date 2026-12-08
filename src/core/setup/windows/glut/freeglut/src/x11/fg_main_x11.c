@@ -914,6 +914,13 @@ void fgPlatformProcessSingleEvent ( void )
         }
         break;
 
+        case FocusOut:
+            GETWINDOW( xfocus );
+            if( event.xfocus.detail != NotifyInferior &&
+                event.xfocus.mode != NotifyGrab && event.xfocus.mode != NotifyUngrab )
+                INVOKE_WCB( *window, KeyboardFocusLost, () );
+            break;
+
         case EnterNotify:
         case LeaveNotify:
             GETWINDOW( xcrossing );

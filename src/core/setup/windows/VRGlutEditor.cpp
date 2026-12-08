@@ -81,6 +81,10 @@ VRGlutEditor::VRGlutEditor() {
     cout << " Glut create editor" << endl;
     winTop = GlutWindow::create("PolyVR", -1, -1, -1, -1); // -1 lets the window manager decide, important for multiple screens
     glutEditors[winTop->winID] = this;
+    auto keyboardFocusLost = []() {
+        if (auto editor = getCurrentEditor()) editor->onKeyboardFocusLost();
+    };
+    glutKeyboardFocusLostFunc(keyboardFocusLost);
     winTop->setCloseCb( [this](){ on_close_window(); } );
     winTop->setReshapeCb( [this](int x, int y){ on_resize_window(x,y); } );
     winTop->setKeyboardCb( [this](unsigned char k, bool d, bool s, int x, int y){ onKeyboard(k, d, s, x, y); } );
@@ -98,6 +102,11 @@ VRGlutEditor::VRGlutEditor() {
     winUI = winTop->createSubWindow("ui", 0, 0, width, height);
     winUI->enableVSync(false);
     glutEditors[winUI->winID] = this;
+#ifdef _WIN32
+    // Windows sends WM_KILLFOCUS to the focused child.
+    winUI->activate();
+    glutKeyboardFocusLostFunc(keyboardFocusLost);
+#endif
     winUI->setDisplayCb( [this](){ on_ui_display(); } );
     winUI->setReshapeCb( [this](int x, int y){ on_ui_resize(x,y); } );
 
@@ -113,6 +122,10 @@ VRGlutEditor::VRGlutEditor() {
     winGL = winTop->createSubWindow("ugl", 0,0,width*0.6, height*0.6);
     glutPopWindow();
     glutEditors[winGL->winID] = this;
+#ifdef _WIN32
+    winGL->activate();
+    glutKeyboardFocusLostFunc(keyboardFocusLost);
+#endif
 
     cout << " Glut create window" << endl;
     cout << "  window ID: " << winGL->winID << endl;
@@ -287,20 +300,27 @@ void VRGlutEditor::load(XMLElementPtr node) { VRWindow::load(node); }
 void VRGlutEditor::getsFocus(int wID) {
     const bool leavingScene = winGL && focusedWinID == winGL->winID && wID != focusedWinID;
     focusedWinID = wID;
-    if (leavingScene) {
-        if (auto keyboard = getKeyboard()) {
-            for (int key : {GLUT_KEY_SHIFT_L, GLUT_KEY_SHIFT_R, GLUT_KEY_CTRL_L,
-                            GLUT_KEY_CTRL_R, GLUT_KEY_ALT_L, GLUT_KEY_ALT_R}) {
-                if (keyboard->b_state(256 + key)) keyboard->keyboard_special(key, false, 0, 0);
-            }
-        }
-    }
+    if (leavingScene) releaseSceneModifiers();
 
     string winName = "Unknown";
     if (winGL && wID == winGL->winID) winName = "GL";
     if (winUI && wID == winUI->winID) winName = "uiMain";
     if (winPopup && wID == winPopup->winID) winName = "uiPopup";
     uiSignal("setWindowFocus", {{"winID",toString(wID)}, {"winName", winName}});
+}
+
+void VRGlutEditor::releaseSceneModifiers() {
+    if (auto keyboard = getKeyboard()) {
+        for (int key : {GLUT_KEY_SHIFT_L, GLUT_KEY_SHIFT_R, GLUT_KEY_CTRL_L,
+                        GLUT_KEY_CTRL_R, GLUT_KEY_ALT_L, GLUT_KEY_ALT_R}) {
+            if (keyboard->b_state(256 + key)) keyboard->keyboard_special(key, false, 0, 0);
+        }
+    }
+}
+
+void VRGlutEditor::onKeyboardFocusLost() {
+    releaseSceneModifiers();
+    uiSignal("glutKeyboardFocusLost", {});
 }
 
 void VRGlutEditor::onMouse(int b, int s, int x, int y) {

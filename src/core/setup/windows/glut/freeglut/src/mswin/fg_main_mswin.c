@@ -1002,6 +1002,8 @@ LRESULT CALLBACK fgPlatformWindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPAR
 
         /* Check if there are any open menus that need to be closed */
         fgPlatformCheckMenuDeactivate((HWND)wParam);
+        if( GetAncestor(hWnd, GA_ROOT) != GetAncestor((HWND)wParam, GA_ROOT) )
+            INVOKE_WCB( *window, KeyboardFocusLost, () );
         break;
 
     case WM_MOUSEACTIVATE:

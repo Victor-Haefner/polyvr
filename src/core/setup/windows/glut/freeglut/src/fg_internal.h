@@ -250,6 +250,8 @@ typedef void (* FGCBPassive         )( int, int );
 typedef void (* FGCBPassiveUC       )( int, int, FGCBUserData );
 typedef void (* FGCBEntry           )( int );
 typedef void (* FGCBEntryUC         )( int, FGCBUserData );
+typedef void (* FGCBKeyboardFocusLost )( void );
+typedef void (* FGCBKeyboardFocusLostUC )( FGCBUserData );
 typedef void (* FGCBWindowStatus    )( int );
 typedef void (* FGCBWindowStatusUC  )( int, FGCBUserData );
 typedef void (* FGCBJoystick        )( unsigned int, int, int, int );
@@ -702,6 +704,7 @@ enum
     WCB_Motion,
     WCB_Passive,
     WCB_Entry,
+    WCB_KeyboardFocusLost,
     WCB_Visibility,
     WCB_WindowStatus,
     WCB_Joystick,

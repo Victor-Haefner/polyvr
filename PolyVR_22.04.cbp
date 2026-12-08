@@ -281,6 +281,7 @@
 			<Add directory="/usr/include/vtk-5.8/" />
 			<Add directory="/usr/include/bullet" />
 			<Add directory="/usr/include/CEF" />
+			<Add directory="src/core/setup/windows/glut/freeglut/include/" />
 			<Add directory="src" />
 			<Add directory="src/core/networking/asio/include/" />
 			<Add directory="/usr/include/opensg" />

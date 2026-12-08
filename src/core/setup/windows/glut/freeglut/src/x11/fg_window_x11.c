@@ -276,7 +276,7 @@ done_retry:
 		StructureNotifyMask | SubstructureNotifyMask | ExposureMask |
 		ButtonPressMask | ButtonReleaseMask | KeyPressMask | KeyReleaseMask |
 		VisibilityChangeMask | EnterWindowMask | LeaveWindowMask |
-		PointerMotionMask | ButtonMotionMask;
+		PointerMotionMask | ButtonMotionMask | FocusChangeMask;
 	wattr.background_pixmap = None;
 	wattr.background_pixel  = 0;
 	wattr.border_pixel      = 0;

@@ -96,6 +96,7 @@ static GLUTproc fghGetGLUTProcAddress( const char* procName )
     CHECK_NAME(glutMotionFunc);
     CHECK_NAME(glutPassiveMotionFunc);
     CHECK_NAME(glutEntryFunc);
+    CHECK_NAME(glutKeyboardFocusLostFunc);
     CHECK_NAME(glutVisibilityFunc);
     CHECK_NAME(glutIdleFunc);
     CHECK_NAME(glutTimerFunc);

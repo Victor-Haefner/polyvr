@@ -37,6 +37,8 @@ class VRGlutEditor: public VRWindow {
         ResizeSignal resizeSignal;
 
         void getsFocus(int wID);
+        void releaseSceneModifiers();
+        void onKeyboardFocusLost();
         void handleRelayedKey(int key, int state, bool special);
 
     public:

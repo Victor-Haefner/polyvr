@@ -970,7 +970,7 @@ set(INCLUDE_DIRS ${INCLUDE_DIRS} "src/core/networking/snap7/sys")
 set(INCLUDE_DIRS ${INCLUDE_DIRS} "src/core/networking/snap7/core")
 set(INCLUDE_DIRS ${INCLUDE_DIRS} "src/core/networking/snap7/lib")
 set(INCLUDE_DIRS ${INCLUDE_DIRS} "src/core/setup/windows/glut/freeglut/src")
-set(INCLUDE_DIRS ${INCLUDE_DIRS} "src/core/setup/windows/glut/freeglut/include")
+set(INCLUDE_DIRS "src/core/setup/windows/glut/freeglut/include" ${INCLUDE_DIRS})
 set(INCLUDE_DIRS ${INCLUDE_DIRS} "src/core/networking/asio/include")
 set(INCLUDE_DIRS ${INCLUDE_DIRS} "src/core/networking/asio/src")
 

@@ -771,6 +771,21 @@ void VRImguiEditor::init(Signal signal, ResizeSignal resizeSignal) {
     mgr->addCallback("relayedKeySignal", [&](OSG::VRGuiSignals::Options o){ handleRelayedKey(toInt(o["key"]), toInt(o["state"]), false); return true; } );
     mgr->addCallback("relayedSpecialKeySignal", [&](OSG::VRGuiSignals::Options o){ handleRelayedKey(toInt(o["key"]), toInt(o["state"]), true); return true; } );
     mgr->addCallback("setWindowFocus", [&](OSG::VRGuiSignals::Options o){ if (o["winName"] != "uiMain") onLooseFocus(); return true; } );
+    mgr->addCallback("glutKeyboardFocusLost", [](OSG::VRGuiSignals::Options) {
+        if (!mainContext) return true;
+        auto previousContext = ImGui::GetCurrentContext();
+        ImGui::SetCurrentContext(mainContext);
+        ImGuiIO& io = ImGui::GetIO();
+#if IMGUI_VERSION_NUM > 18600
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+#else
+        for (bool& down : io.KeysDown) down = false;
+        ImGui_ImplGLUT_ReleaseAllKeys();
+#endif
+        ImGui::SetCurrentContext(previousContext);
+        return true;
+    });
     mgr->addCallback("uiKeyEvent", [&](OSG::VRGuiSignals::Options o){ onAnyKey(); return true; } );
 
     toValue(uiGetParameter("fontScale", "1.0"), io.FontGlobalScale);
