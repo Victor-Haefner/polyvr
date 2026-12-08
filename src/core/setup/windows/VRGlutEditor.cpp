@@ -48,14 +48,6 @@ bool doPrintKeyEvents = false;
 OSG_BEGIN_NAMESPACE;
 using namespace std;
 
-map<int, VRGlutEditor*> glutEditors;
-
-VRGlutEditor* getCurrentEditor() {
-    int gID = glutGetWindow();
-    if (!glutEditors.count(gID)) return 0;
-    return glutEditors[gID];
-}
-
 void testGLCapabilities() {
     cout << "Check OpenGL capabilities:" << endl;
     cout << " OpenGL vendor: " << VRRenderManager::getGLVendor() << endl;
@@ -80,14 +72,10 @@ VRGlutEditor::VRGlutEditor() {
 
     cout << " Glut create editor" << endl;
     winTop = GlutWindow::create("PolyVR", -1, -1, -1, -1); // -1 lets the window manager decide, important for multiple screens
-    glutEditors[winTop->winID] = this;
-    auto keyboardFocusLost = []() {
-        if (auto editor = getCurrentEditor()) editor->onKeyboardFocusLost();
-    };
-    glutKeyboardFocusLostFunc(keyboardFocusLost);
     winTop->setCloseCb( [this](){ on_close_window(); } );
     winTop->setReshapeCb( [this](int x, int y){ on_resize_window(x,y); } );
     winTop->setKeyboardCb( [this](unsigned char k, bool d, bool s, int x, int y){ onKeyboard(k, d, s, x, y); } );
+    winTop->setKeyboardFocusLostCb( [this]() { onKeyboardFocusLost(); } );
 
     initGlutExtensions(); // just after top level window creation
     winTop->setMaximized(true);
@@ -101,14 +89,9 @@ VRGlutEditor::VRGlutEditor() {
     /** IDE Window **/
     winUI = winTop->createSubWindow("ui", 0, 0, width, height);
     winUI->enableVSync(false);
-    glutEditors[winUI->winID] = this;
-#ifdef _WIN32
-    // Windows sends WM_KILLFOCUS to the focused child.
-    winUI->activate();
-    glutKeyboardFocusLostFunc(keyboardFocusLost);
-#endif
     winUI->setDisplayCb( [this](){ on_ui_display(); } );
     winUI->setReshapeCb( [this](int x, int y){ on_ui_resize(x,y); } );
+    winUI->setKeyboardFocusLostCb( [this]() { onKeyboardFocusLost(); } );
 
     //VRGuiManager::trigger("initGLEditor"); // TODO: use this signal to trigger initImgui below!
     VRGuiManager::get()->initImgui();
@@ -120,12 +103,8 @@ VRGlutEditor::VRGlutEditor() {
 
     /** OpenSG Window **/
     winGL = winTop->createSubWindow("ugl", 0,0,width*0.6, height*0.6);
+    winGL->setKeyboardFocusLostCb( [this]() { onKeyboardFocusLost(); } );
     glutPopWindow();
-    glutEditors[winGL->winID] = this;
-#ifdef _WIN32
-    winGL->activate();
-    glutKeyboardFocusLostFunc(keyboardFocusLost);
-#endif
 
     cout << " Glut create window" << endl;
     cout << "  window ID: " << winGL->winID << endl;
@@ -173,7 +152,6 @@ VRGlutEditor::~VRGlutEditor() {
     winUI.reset();
     winTop.reset();
     win = NULL;
-    glutEditors.clear();
 }
 
 VRGlutEditorPtr VRGlutEditor::ptr() { return static_pointer_cast<VRGlutEditor>( shared_from_this() ); }
@@ -256,7 +234,6 @@ void VRGlutEditor::openPopupWindow(string name, string title, int width, int hei
     winPopup = GlutWindow::create(name, posPopup[0], posPopup[1], width, height);
     initGlutDialogExtensions(title);
     winPopup->enableVSync(false);
-    glutEditors[winPopup->winID] = this;
 
     winPopup->setCloseCb( [this](){ on_popup_close(); } );
     winPopup->setDisplayCb( [this](){ on_popup_display(); } );
