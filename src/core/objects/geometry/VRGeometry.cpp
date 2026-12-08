@@ -1,5 +1,6 @@
 #include "VRGeometry.h"
 #include "VRGeoData.h"
+#include <algorithm>
 #include <sstream>
 #include "core/utils/Thread.h"
 
@@ -607,6 +608,75 @@ void VRGeometry::flipNormals() {
     }
     //VRGeoData data(ptr()); // fails with for example sphere primitive
     //for (int i=0; i<data.getDataSize(4); i++) data.setNorm( i, - data.getNormal(i) );
+}
+
+void VRGeometry::invertFaceOrientations() {
+    if (!mesh || !mesh->geo) return;
+    auto geo = mesh->geo;
+    auto types = geo->getTypes();
+    auto lengths = geo->getLengths();
+    auto positions = geo->getPositions();
+    if (!types || !positions) return;
+    if (!lengths && types->size() != 1) return;
+    if (lengths && types->size() != lengths->size()) return;
+
+    auto positionIndices = geo->getIndices();
+    const size_t cornerCount = positionIndices ? positionIndices->size() : positions->size();
+    vector<size_t> corners;
+    corners.reserve(cornerCount);
+    auto newTypes = GeoUInt8Property::create();
+    auto newLengths = GeoUInt32Property::create();
+    bool hasFaces = false;
+    size_t start = 0;
+
+    for (size_t group = 0; group < types->size(); ++group) {
+        UInt8 type = types->getValue<UInt8>(group);
+        const size_t length = lengths ? lengths->getValue<UInt32>(group) : cornerCount;
+        if (length > cornerCount - start) return;
+        const size_t end = start + length;
+        const size_t outputStart = corners.size();
+
+        if (corners.size() == outputStart) {
+            for (size_t i = start; i < end; ++i) corners.push_back(i);
+            if (type == GL_TRIANGLES || type == GL_QUADS) {
+                const size_t faceSize = type == GL_TRIANGLES ? 3 : 4;
+                for (size_t i = outputStart; i + faceSize <= corners.size(); i += faceSize) {
+                    std::reverse(corners.begin() + i + 1, corners.begin() + i + faceSize);
+                    hasFaces = true;
+                }
+            } else if ((type == GL_TRIANGLE_FAN || type == GL_POLYGON) && length >= 3) {
+                std::reverse(corners.begin() + outputStart + 1, corners.end());
+                hasFaces = true;
+            }
+        } else hasFaces = true;
+
+        newTypes->addValue(type);
+        newLengths->addValue(corners.size() - outputStart);
+        start = end;
+    }
+
+    if (!hasFaces) return;
+
+    // Reuse the replacement for attributes that share an index stream.
+    // A null index stream uses the corner number directly in OpenSG.
+    map<GeoIntegralProperty*, GeoUInt32PropertyMTRecPtr> reordered;
+    for (UInt16 slot = 0; slot < Geometry::MaxAttribs; ++slot) {
+        auto source = geo->getIndex(slot);
+        auto property = geo->getProperty(slot);
+        if (!source && !property) continue;
+        if ((source ? source->size() : property->size()) < start) return;
+        if (reordered.count(source)) continue;
+        auto replacement = GeoUInt32Property::create();
+        for (size_t corner : corners) replacement->addValue(source ? source->getValue<UInt32>(corner) : UInt32(corner));
+        reordered.emplace(source, replacement);
+    }
+
+    for (UInt16 slot = 0; slot < Geometry::MaxAttribs; ++slot) {
+        auto source = geo->getIndex(slot);
+        if (source || geo->getProperty(slot)) geo->setIndex(reordered.at(source), slot);
+    }
+
+    meshChanged();
 }
 
 int VRGeometry::getLastMeshChange() { return lastMeshChange; }

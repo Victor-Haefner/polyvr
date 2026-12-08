@@ -123,6 +123,7 @@ class VRGeometry : public VRTransform {
         void fixColorMapping();
         void updateNormals(bool face = false);
         void flipNormals();
+        void invertFaceOrientations();
         void convertToTrianglePatches();
         void convertToTriangles();
         VRPointCloudPtr convertToPointCloud(map<string, string> options);
