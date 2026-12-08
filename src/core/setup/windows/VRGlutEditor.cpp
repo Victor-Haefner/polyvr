@@ -99,8 +99,6 @@ VRGlutEditor::VRGlutEditor() {
     signal = [&](string name, map<string,string> opts) -> bool { return VRGuiManager::trigger(name,opts); };
     resizeSignal = [&](string name, int x, int y, int w, int h) -> bool { return VRGuiManager::triggerResize(name,x,y,w,h); };
 
-    startGrabShiftTab();
-
     /** OpenSG Window **/
     winGL = winTop->createSubWindow("ugl", 0,0,width*0.6, height*0.6);
     winGL->setKeyboardFocusLostCb( [this]() { onKeyboardFocusLost(); } );
@@ -147,7 +145,6 @@ VRGlutEditor::VRGlutEditor() {
 }
 
 VRGlutEditor::~VRGlutEditor() {
-    cleanupGlutExtensions();
     winGL.reset();
     winUI.reset();
     winTop.reset();

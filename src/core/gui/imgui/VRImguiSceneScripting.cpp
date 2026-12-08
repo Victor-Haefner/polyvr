@@ -290,7 +290,6 @@ ImScriptEditor::ImScriptEditor() {
     mgr->addCallback("script_editor_toggle_whitespace", [&](OSG::VRGuiSignals::Options o){ showWhitespace(!doShowWhitespace); return true; } );
     mgr->addCallback("editor_cmd", [&](OSG::VRGuiSignals::Options o){ editorCommand(o["cmd"]); return true; } );
     mgr->addCallback("script_editor_set_cursor", [&](OSG::VRGuiSignals::Options o){ focusOn(o["line"], o["column"]); return true; } );
-    mgr->addCallback("shiftTab", [&](OSG::VRGuiSignals::Options o){ handleShiftTab(toInt(o["tab"]), toInt(o["shift"])); return true; }, true );
     mgr->addCallback("ui_set_palette", [&](OSG::VRGuiSignals::Options o){ setPalette(o["theme"]); return true; } );
 
     imEditor.SetShowWhitespaces(doShowWhitespace);
@@ -315,17 +314,6 @@ void ImScriptEditor::showWhitespace(bool b) {
 
 string ImScriptEditor::getSelection() {
     return imEditor.GetSelectedText();
-}
-
-void ImScriptEditor::handleShiftTab(int tab, int shift) {
-	ImGuiIO& io = ImGui::GetIO();
-#if IMGUI_VERSION_NUM <= 18600
-	io.KeysDown[int('\t')] = tab;
-	io.KeyShift = shift;
-#else
-	io.AddKeyEvent(ImGuiKey_Tab, (tab != 0));
-	io.AddKeyEvent(ImGuiMod_Shift, (shift != 0));
-#endif
 }
 
 void ImScriptEditor::focusOn(string line, string column) {

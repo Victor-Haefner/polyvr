@@ -1,15 +1,12 @@
 #include "VRGlutExtensions.h"
-#include "core/gui/VRGuiManager.h"
 #include "core/utils/system/VRSystem.h"
 #include "core/objects/material/VRTexture.h"
 
 #include <GL/glx.h>
-#include "core/utils/Thread.h"
 
 Display* xdisplay = 0;
 XID xwindow = 0;
 XID xwindowDiag = 0;
-static bool doGrabShiftTab = true;
 string backend;
 
 void initGlutExtensions() {
@@ -53,10 +50,6 @@ void maximizeWindow() {
     XSendEvent(xdisplay, root, False, SubstructureRedirectMask | SubstructureNotifyMask, &xev);
 }
 
-
-void cleanupGlutExtensions() {
-    doGrabShiftTab = false;
-}
 
 void set_x11_icon_list(IconList& iconList) {
 
@@ -137,36 +130,4 @@ void IconList::apply() {
     compile();
     if (backend == "x11") set_x11_icon_list(*this);
     //else // TODO, implement wayland here
-}
-
-void listenForKey(XID grab_window) { // TODO: add windows and wayland versions
-    Display* dpy = XOpenDisplay(0);
-    unsigned int modifiers1 = ShiftMask;
-    unsigned int modifiers2 = ShiftMask | Mod2Mask;
-    KeyCode keycode = XKeysymToKeycode(dpy, XK_Tab);
-
-    XGrabKey(dpy, keycode, modifiers1, grab_window, False, GrabModeAsync, GrabModeAsync);
-    XGrabKey(dpy, keycode, modifiers2, grab_window, False, GrabModeAsync, GrabModeAsync);
-    XSelectInput(dpy, grab_window, KeyPressMask | KeyReleaseMask);
-    XEvent ev;
-    while(doGrabShiftTab) {
-        if (XPending(dpy) > 0) {
-            XNextEvent(dpy, &ev);
-            if (ev.xkey.keycode == 23) { // TODO: why 23?? its not XK_Tab..
-                bool shiftPressed = (ev.xkey.state & ShiftMask) != 0;
-                auto s = shiftPressed ? "1" : "0";
-                //cout << "listenForKey pressed: " << (ev.type == KeyPress) << ", released: " << (ev.type == KeyRelease) << ", shift: " << shiftPressed << endl;
-                if (ev.type == KeyPress) uiSignal("shiftTab", {{"tab","1"}, {"shift",s}});
-                if (ev.type == KeyRelease) uiSignal("shiftTab", {{"tab","0"}, {"shift",s}});
-            }
-        } else Thread::sleepMilli(2);
-    }
-    XUngrabKey(dpy, keycode, modifiers1, grab_window);
-    XUngrabKey(dpy, keycode, modifiers2, grab_window);
-    XCloseDisplay(dpy);
-}
-
-void startGrabShiftTab() {
-    static ::Thread listener("GrabShiftTab", listenForKey, xwindow);
-    listener.manageFlag(doGrabShiftTab);
 }

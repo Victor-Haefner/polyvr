@@ -653,6 +653,13 @@ void fgHandleKeyboardEvents( XEvent* event ) {
                              &keySym, &composeStatus
         );
 
+        /* Deliver shifted Tab through the same callback as plain Tab. */
+        if( keySym == XK_ISO_Left_Tab )
+        {
+            asciiCode[0] = '\t';
+            len = 1;
+        }
+
         /* GLUT API tells us to have two separate callbacks... */
         if( len > 0 )
         {

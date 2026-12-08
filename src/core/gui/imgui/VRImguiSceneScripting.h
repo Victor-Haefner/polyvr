@@ -99,7 +99,6 @@ class ImScriptEditor {
         void addArgument(string name, string type, string value);
         void editorCommand(string cmd);
         void focusOn(string line, string column);
-        void handleShiftTab(int tab, int shift);
         void showWhitespace(bool b);
 
     public:

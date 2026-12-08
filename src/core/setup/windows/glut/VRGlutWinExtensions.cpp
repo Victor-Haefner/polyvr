@@ -6,7 +6,6 @@
 #include <Windows.h>
 #include <thread>
 
-static bool doGrabShiftTab = true;
 string backend;
 HWND hwndMain = 0;
 HWND hwndDialog = 0;
@@ -45,9 +44,6 @@ void initGlutDialogExtensions(string name) {
     setWindowIcon("ressources/gui/logo_icon_win.ico", true);
 }
 
-void cleanupGlutExtensions() {
-    doGrabShiftTab = false;
-}
 
 
 
@@ -117,8 +113,4 @@ void IconList::apply() {
     compile();
     //if (backend == "x11") set_x11_icon_list(*this);
     //else // TODO, implement wayland here
-}
-
-void startGrabShiftTab() {
-    ;
 }
