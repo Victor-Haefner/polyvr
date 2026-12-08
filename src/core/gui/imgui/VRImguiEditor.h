@@ -228,6 +228,7 @@ class VRImguiEditor {
         void resolveResize(const string& name, const ResizeEvent& resizer);
         void handleRelayedKey(int key, int state, bool special);
         void onLooseFocus();
+        void onLooseKeyboardFocus();
         void onAnyKey();
         void pollFocusSafety();
         void loadFontRanges();

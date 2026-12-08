@@ -15,8 +15,8 @@ class GlutSignals : public std::enable_shared_from_this<GlutSignals> {
         using CloseCallback    = function<void()>;
         using ReshapeCallback  = function<void(int,int)>;
         using KeyboardCallback = function<void(int,bool,bool,int,int)>;
-        using MouseCallback = function<void(int,int,int,int)>;
-        using MotionCallback = function<void(int,int,bool)>;
+        using MouseCallback    = function<void(int,int,int,int)>;
+        using MotionCallback   = function<void(int,int,bool)>;
 
 	private:
 	    string name;

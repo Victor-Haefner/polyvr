@@ -320,7 +320,7 @@ void VRGlutEditor::releaseSceneModifiers() {
 
 void VRGlutEditor::onKeyboardFocusLost() {
     releaseSceneModifiers();
-    uiSignal("glutKeyboardFocusLost", {});
+    uiSignal("setKeyboardFocus", {});
 }
 
 void VRGlutEditor::onMouse(int b, int s, int x, int y) {
