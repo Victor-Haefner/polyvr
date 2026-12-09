@@ -5024,17 +5024,17 @@ void VRPipeSystem::simulate() {
         auto T10 = t1->stop();
         updateRegimes(dt);
         auto T11 = t1->stop();
-        /*cout << " VRPipeSystem::update " << T1
-            << ", " << T2-T1
-            << ", " << T3-T2
-            << ", " << T4-T3
-            << ", " << T5-T4
-            << ", " << T6-T5
-            << ", " << T7-T6
-            << ", " << T8-T7
-            << ", " << T9-T8
-            << ", " << T10-T9
-            << ", " << T11-T10
+        /*cout << " VRPipeSystem::update T1: " << T1
+            << ", T2: " << T2-T1
+            << ", T3: " << T3-T2
+            << ", T4: " << T4-T3
+            << ", T5: " << T5-T4
+            << ", T6: " << T6-T5
+            << ", T7: " << T7-T6
+            << ", T8: " << T8-T7
+            << ", T9: " << T9-T8
+            << ", T10: " << T10-T9
+            << ", T11: " << T11-T10
             << endl;*/
     }
 
