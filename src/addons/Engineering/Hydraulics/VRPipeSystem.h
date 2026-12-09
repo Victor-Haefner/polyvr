@@ -181,29 +181,55 @@ class VRPipeNode {
         void fromXML(XMLElementPtr n);
 };
 
+struct VRPipeState {
+    struct Environment {
+        double temperature = 20.0;
+        double volume = 100.0;
+        double outsideTemperature = 20.0;
+        double heatLossCoefficient = 0.001; // 1/s
+
+        void toXML(XMLElementPtr n);
+        void fromXML(XMLElementPtr n);
+    };
+
+    struct Material {
+        double thermalConductance = 10.0;
+        double friction = 0.02;
+
+        void toXML(XMLElementPtr n);
+        void fromXML(XMLElementPtr n);
+    };
+
+    using EnvironmentPtr = shared_ptr<Environment>;
+    using MaterialPtr = shared_ptr<Material>;
+
+    bool doVisual = false;
+    bool rebuildMesh = true;
+    float spread = 0.1;
+    double latency = 0.001;
+    vector<string> layers = { "p", "d", "v", "n" };
+    double colorTempMin = 20.0;
+    double colorTempMax = 100.0;
+
+    double timeScale = 1.0;
+    double simTime = 0.0;
+    bool debugVerbose = false;
+    double gravity = 9.81;
+    double atmosphericPressure = 101325; // Pa at sea level (1 atm)
+    //double atmosphericPressure = 0.0; // set to 0 because its just a global offset
+
+    double defaultDensity = 1000.0; // kg / m3
+    double defaultViscosity = 1e-3; // Pa.s at 20 C
+
+    map<int, VRPipeNodePtr> nodes;
+    map<string, int> nodesByName;
+    map<int, VRPipeSegmentPtr> segments;
+    map<int, vector<int>> nodeChains;
+    vector<EnvironmentPtr> environments;
+    vector<MaterialPtr> materials;
+};
+
 class VRPipeSystem : public VRTransform {
-    public:
-        struct Environment {
-            double temperature = 20.0;
-            double volume = 100.0;
-            double outsideTemperature = 20.0;
-            double heatLossCoefficient = 0.001; // 1/s
-
-            void toXML(XMLElementPtr n);
-            void fromXML(XMLElementPtr n);
-        };
-
-        struct Material {
-            double thermalConductance = 10.0;
-            double friction = 0.02;
-
-            void toXML(XMLElementPtr n);
-            void fromXML(XMLElementPtr n);
-        };
-
-        using EnvironmentPtr = shared_ptr<Environment>;
-        using MaterialPtr = shared_ptr<Material>;
-
 	private:
         VRMutexPtr modelMutex;
         GraphPtr graph;
@@ -214,30 +240,8 @@ class VRPipeSystem : public VRTransform {
         VRAnalyticGeometryPtr inspectionTool;
         int inspected = -1;
 
-        bool doVisual = false;
-        bool rebuildMesh = true;
-        float spread = 0.1;
-        double latency = 0.001;
-        vector<string> layers = { "p", "d", "v", "n" };
-        double colorTempMin = 20.0;
-        double colorTempMax = 100.0;
-
-        double timeScale = 1.0;
-        double simTime = 0.0;
-        bool debugVerbose = false;
-        double gravity = 9.81;
-        double atmosphericPressure = 101325; // Pa at sea level (1 atm)
-        //double atmosphericPressure = 0.0; // set to 0 because its just a global offset
-
-        double defaultDensity = 1000.0; // kg / m3
-        double defaultViscosity = 1e-3; // Pa.s at 20 C
-
-        map<int, VRPipeNodePtr> nodes;
-        map<string, int> nodesByName;
-        map<int, VRPipeSegmentPtr> segments;
-        map<int, vector<int>> nodeChains;
-        vector<EnvironmentPtr> environments;
-        vector<MaterialPtr> materials;
+        VRPipeState workState;
+        VRPipeState visuState;
 
         void initOntology();
 
