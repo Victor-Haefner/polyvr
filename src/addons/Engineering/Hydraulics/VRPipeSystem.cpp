@@ -605,60 +605,46 @@ void VRPipeNode::fromXML(XMLElementPtr n) {
 
 #ifndef WASM
 struct VRPipeSystem::SimulationThread {
-    VRPipeSystem& system; // The owner joins the worker before destroying its model.
-    VRSceneWeakPtr scene;
+    VRPipeSystem& system;
     VRThreadCbPtr worker;
-    VRThreadPtr thread;
-    VRSignalWeakPtr closeSignal;
-    VRDeviceCbPtr closeCb;
+    int tID = -1;
     vector<pair<VRAnimCbPtr, double>> notifications;
 
-    SimulationThread(VRPipeSystem& system, const VRScenePtr& owner) : system(system), scene(owner) {}
+    SimulationThread(VRPipeSystem& system) : system(system) {}
 
-    void start(const VRScenePtr& owner) {
-        auto signal = VRSceneManager::get()->getSignal_on_scene_close();
-        closeSignal = signal;
-        closeCb = VRDeviceCb::create("stop pipe simulation", [this](VRDeviceWeakPtr) {
-            if (scene.lock() == VRScene::getCurrent()) stop();
-            return true;
-        });
-        signal->add(closeCb, -1);
-
-        worker = VRThreadCb::create("pipe simulation", [this](VRThreadWeakPtr thread) {
-            run(thread.lock());
-        });
-        thread = owner->getThread(owner->initThread(worker, "pipe simulation", true));
+    void start() {
+        worker = VRThreadCb::create("pipe simulation", [this](VRThreadWeakPtr thread) { run(thread.lock()); });
+        auto scene = VRScene::getCurrent();
+        tID = scene->initThread(worker, "pipe simulation", true);
     }
 
-    ~SimulationThread() {
-        if (auto signal = closeSignal.lock()) signal->sub(closeCb);
-        stop();
-    }
+    ~SimulationThread() { stop(); }
 
     void stop() {
-        if (!thread) return;
-        thread->control_flag = false;
-        if (auto owner = scene.lock()) owner->waitThread(thread->ID);
-        else if (thread->std_thread) {
-            // The scene can release its pipe systems while it is being destroyed.
-            thread->std_thread->join();
-            thread->std_thread.reset();
-        }
-        thread.reset();
         notifications.clear();
+        auto scene = VRScene::getCurrent();
+        if (scene) scene->stopThread(tID);
     }
 
     void run(const VRThreadPtr& thread) {
-        if (scene.expired()) thread->control_flag = false;
         if (!thread->control_flag) return;
 
-        VRTimer timer;
+        double T = 0;
         {
             VRLock lock(*system.modelMutex);
+            VRTimer timer;
             if (!thread->control_flag) return;
             system.simulate();
+            T = timer.stop();
         }
-        if (thread->control_flag) doFrameSleep(timer.stop(), 60);
+        doFrameSleep(T, 60);
+    }
+
+    void handleNotifications() {
+        VRLock lock(*system.modelMutex);
+        auto nv = notifications;
+        notifications.clear();
+        for (const auto& n : nv) (*n.first)(n.second);
     }
 };
 #else
@@ -4956,35 +4942,17 @@ void VRPipeSystem::updateThermalDependencies(double dt) {
 }
 
 void VRPipeSystem::update() {
-    auto keepAlive = weak_from_this().lock();
+
 #ifndef WASM
-    vector<pair<VRAnimCbPtr, double>> notifications;
-    VRScenePtr scene;
-    {
-        VRLock lock(*modelMutex);
-        if (!simulationThread && timeScale >= 1e-5) {
-            scene = VRScene::getCurrent();
-            if (!scene) return;
-            simulationThread = make_unique<SimulationThread>(*this, scene);
-            simulationThread->start(scene);
-        }
-        if (!simulationThread || !simulationThread->thread) return;
-        scene = simulationThread->scene.lock();
-        notifications.swap(simulationThread->notifications);
-        if (timeScale >= 1e-5) updateVisual();
+    VRLock lock(*modelMutex);
+    if (!simulationThread && timeScale >= 1e-5) {
+        simulationThread = make_unique<SimulationThread>(*this);
+        simulationThread->start();
     }
 
-    if (scene && !notifications.empty()) {
-        VRPipeSystemWeakPtr system = static_pointer_cast<VRPipeSystem>(keepAlive);
-        scene->queueJob(VRUpdateCb::create("hydr-cb", [system, notifications = std::move(notifications)] {
-            auto pipe = system.lock();
-            if (!pipe) return;
-            for (const auto& notification : notifications) {
-                if (!pipe->simulationThread->thread) break;
-                (*notification.first)(notification.second);
-            }
-        }));
-    }
+    if (!simulationThread) return;
+    updateVisual();
+    simulationThread->handleNotifications();
 #else
     VRLock lock(*modelMutex);
     if (timeScale < 1e-5) return;
