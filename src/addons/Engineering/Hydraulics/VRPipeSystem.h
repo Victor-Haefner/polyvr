@@ -7,6 +7,7 @@
 #include "../VREngineeringFwd.h"
 #include "core/math/VRMathFwd.h"
 #include "core/utils/VRFunctionFwd.h"
+#include "core/utils/VRUtilsFwd.h"
 #include "core/objects/geometry/VRGeometry.h"
 #include "addons/Semantics/VRSemanticsFwd.h"
 
@@ -204,6 +205,7 @@ class VRPipeSystem : public VRTransform {
         using MaterialPtr = shared_ptr<Material>;
 
 	private:
+        VRMutexPtr modelMutex;
         GraphPtr graph;
         VROntologyPtr ontology;
 
@@ -222,6 +224,7 @@ class VRPipeSystem : public VRTransform {
 
         double timeScale = 1.0;
         double simTime = 0.0;
+        bool debugVerbose = false;
         double gravity = 9.81;
         double atmosphericPressure = 101325; // Pa at sea level (1 atm)
         //double atmosphericPressure = 0.0; // set to 0 because its just a global offset
@@ -250,6 +253,12 @@ class VRPipeSystem : public VRTransform {
         VRMaterialPtr setupMaterial();
 
         void computeEndOffset(VRPipeEndPtr e);
+
+        struct SimulationThread;
+        unique_ptr<SimulationThread> simulationThread;
+
+        void simulate(); // Caller holds modelMutex.
+        void notifyNode(const VRAnimCbPtr& callback, double value);
 
         void updateNodePaths();
         void updateNodeChains();
