@@ -322,7 +322,8 @@ void VRPipeSystem::addTankParticles(int nID, string type, double mass) {
 }
 
 void VRPipeSystem::addFluidParticleBin(int nID, string type, Vec2d sizeRange, double density) {
-    VRLock lock(*modelMutex);
+    auto& ontology = mainState.ontology;
+
     auto e = getNodeEntity(nID);
     if (!e) return;
     e = e->getEntity("fluid");
@@ -654,7 +655,7 @@ VRPipeSystem::VRPipeSystem() : VRTransform("pipeSystem"), modelMutex(make_shared
     addMaterial();
     addEnvironment();
 
-    graph = Graph::create();
+    mainState.graph = Graph::create();
     initOntology();
 
     updateCb = VRUpdateCb::create("pipesSimUpdate", bind(&VRPipeSystem::update, this) );
@@ -668,22 +669,22 @@ VRPipeSystem::~VRPipeSystem() {
 VRPipeSystemPtr VRPipeSystem::create() { return VRPipeSystemPtr( new VRPipeSystem() ); }
 VRPipeSystemPtr VRPipeSystem::ptr() { return static_pointer_cast<VRPipeSystem>(shared_from_this()); }
 
-void VRPipeSystem::Environment::toXML(XMLElementPtr n) {
+void VRPipeState::Environment::toXML(XMLElementPtr n) {
     n->setAttribute("temperature", toString(temperature));
     n->setAttribute("volume", toString(volume));
 }
 
-void VRPipeSystem::Environment::fromXML(XMLElementPtr n) {
+void VRPipeState::Environment::fromXML(XMLElementPtr n) {
     if (n->hasAttribute("temperature")) toValue(n->getAttribute("temperature"), temperature);
     if (n->hasAttribute("volume")) toValue(n->getAttribute("volume"), volume);
 }
 
-void VRPipeSystem::Material::toXML(XMLElementPtr n) {
+void VRPipeState::Material::toXML(XMLElementPtr n) {
     n->setAttribute("thermalConductance", toString(thermalConductance));
     n->setAttribute("friction", toString(friction));
 }
 
-void VRPipeSystem::Material::fromXML(XMLElementPtr n) {
+void VRPipeState::Material::fromXML(XMLElementPtr n) {
     if (n->hasAttribute("thermalConductance")) toValue(n->getAttribute("thermalConductance"), thermalConductance);
     if (n->hasAttribute("friction")) toValue(n->getAttribute("friction"), friction);
 }
@@ -707,17 +708,20 @@ VRMaterialPtr VRPipeSystem::setupMaterial() {
     return m;
 }
 
-GraphPtr VRPipeSystem::getGraph() { return graph; }
-VROntologyPtr VRPipeSystem::getOntology() { return ontology; }
+GraphPtr VRPipeSystem::getGraph() { return mainState.graph; }
+VROntologyPtr VRPipeSystem::getOntology() { return mainState.ontology; }
 
 VREntityPtr VRPipeSystem::getNodeEntity(int nID) {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
     if (!nodes.count(nID)) return 0;
     return nodes[nID]->entity;
 }
 
 int VRPipeSystem::addNode(string name, PosePtr pos, string type, map<string, string> params) {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
+    auto& ontology = mainState.ontology;
+    auto& graph = mainState.graph;
+
     rebuildMesh = true;
     auto e = ontology->addEntity(name, type);
     auto n = VRPipeNode::create(e);
@@ -739,7 +743,10 @@ int VRPipeSystem::addNode(string name, PosePtr pos, string type, map<string, str
 }
 
 void VRPipeSystem::remNode(int nID) {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
+    auto& ontology = mainState.ontology;
+    auto& graph = mainState.graph;
+
     if (!nodes.count(nID)) return;
     rebuildMesh = true;
     auto& node = nodes[nID];
@@ -758,21 +765,21 @@ void VRPipeSystem::remNode(int nID) {
     graph->remNode(nID);
 }
 
-int VRPipeSystem::getNode(string name) {
-    VRLock lock(*modelMutex);
-    return nodesByName[name];
-}
+int VRPipeSystem::getNode(string name) { return nodesByName[name]; }
+
 string VRPipeSystem::getNodeName(int nID) {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
     if (nodes.count(nID)) return nodes[nID]->name;
     return "";
 }
+
 int VRPipeSystem::getSegment(int n1, int n2) {
-    VRLock lock(*modelMutex);
+    auto& graph = mainState.graph;
     return graph->getEdgeID(n1, n2);
 }
 
 void VRPipeSystem::computeEndOffset(VRPipeEndPtr e) {
+    auto& nodes = mainState.nodes;
     auto entity = nodes[e->nID]->entity;
 
     if (entity->is_a("Tank")) {
@@ -789,7 +796,11 @@ void VRPipeSystem::computeEndOffset(VRPipeEndPtr e) {
 }
 
 int VRPipeSystem::addSegment(double radius, int n1, int n2, double level, double h1, double h2) {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
+    auto& segments = mainState.segments;
+    auto& graph = mainState.graph;
+    auto& materials = mainState.materials;
+
     if (!nodes.count(n1)) return -1;
     if (!nodes.count(n2)) return -1;
 
@@ -823,7 +834,10 @@ int VRPipeSystem::addSegment(double radius, int n1, int n2, double level, double
 }
 
 void VRPipeSystem::remSegment(int eID) {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
+    auto& segments = mainState.segments;
+    auto& graph = mainState.graph;
+
     if (!segments.count(eID)) return;
     rebuildMesh = true;
     auto& e = graph->getEdge(eID);
@@ -843,16 +857,20 @@ void VRPipeSystem::remSegment(int eID) {
 }
 
 bool VRPipeSystem::goesIn(VRPipeSegmentPtr s, int nID) {
+    auto& graph = mainState.graph;
     auto edge = graph->getEdge(s->eID);
     return bool(edge.to == nID);
 }
 
 bool VRPipeSystem::goesOut(VRPipeSegmentPtr s, int nID) {
+    auto& graph = mainState.graph;
     auto edge = graph->getEdge(s->eID);
     return bool(edge.from == nID);
 }
 
 vector<VRPipeSegmentPtr> VRPipeSystem::getPipes(int nID) {
+    auto& graph = mainState.graph;
+    auto& segments = mainState.segments;
     vector<VRPipeSegmentPtr> res;
     for (auto e : graph->getInEdges (nID) ) res.push_back(segments[e.ID]);
     for (auto e : graph->getOutEdges(nID) ) res.push_back(segments[e.ID]);
@@ -860,19 +878,25 @@ vector<VRPipeSegmentPtr> VRPipeSystem::getPipes(int nID) {
 }
 
 vector<VRPipeSegmentPtr> VRPipeSystem::getInPipes(int nID) {
+    auto& graph = mainState.graph;
+    auto& segments = mainState.segments;
     vector<VRPipeSegmentPtr> res;
     for (auto e : graph->getInEdges (nID) ) res.push_back(segments[e.ID]);
     return res;
 }
 
 vector<VRPipeSegmentPtr> VRPipeSystem::getOutPipes(int nID) {
+    auto& graph = mainState.graph;
+    auto& segments = mainState.segments;
     vector<VRPipeSegmentPtr> res;
     for (auto e : graph->getOutEdges(nID) ) res.push_back(segments[e.ID]);
     return res;
 }
 
 Vec2d VRPipeSystem::computeTotalMass() {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
+    auto& segments = mainState.segments;
+
     double totalTankVolume = 0.0;
     double totalPipeVolume = 0.0;
     double totalFluidMass = 0.0;
@@ -929,7 +953,8 @@ Vec2d VRPipeSystem::computeTotalMass() {
 }
 
 void VRPipeSystem::initOntology() {
-    ontology = VROntology::create("PipeSystem");
+    mainState.ontology = VROntology::create("PipeSystem");
+    auto& ontology = mainState.ontology;
     auto Tank = ontology->addConcept("Tank");
     auto Pump = ontology->addConcept("Pump");
     auto Outlet = ontology->addConcept("Outlet");
@@ -1025,7 +1050,8 @@ void VRPipeSystem::setDefaultViscosity(double v) {
 }
 
 void VRPipeSystem::addControlValvePath(int i, int A, int B, double x0, double xs, double K) {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
+    auto& ontology = mainState.ontology;
     if (!nodes.count(i)) return;
     auto vp = ontology->addEntity("path", "ValvePath");
     vp->set("A", toString(A));
@@ -1038,7 +1064,10 @@ void VRPipeSystem::addControlValvePath(int i, int A, int B, double x0, double xs
 }
 
 void VRPipeSystem::setNodePose(int nID, PosePtr p) {
-    VRLock lock(*modelMutex);
+    auto& graph = mainState.graph;
+    auto& segments = mainState.segments;
+    auto& materials = mainState.materials;
+
     auto handlePipe = [&](int eID, int movedEnd) {
         auto pipe = segments[eID];
         auto mat = materials[pipe->materialID];
@@ -1090,7 +1119,7 @@ void VRPipeSystem::setNodePose(int nID, PosePtr p) {
 }
 
 int VRPipeSystem::insertSegment(int nID, int sID, float radius) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     double lvl = segments[sID]->level;
     int cID = disconnect(nID, sID);
     addSegment(radius, nID, cID, lvl, 0, 0);
@@ -1098,7 +1127,7 @@ int VRPipeSystem::insertSegment(int nID, int sID, float radius) {
 }
 
 int VRPipeSystem::splitSegment(int sID) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     auto pipe = segments[sID];
     auto e1 = pipe->end1.lock();
     auto e2 = pipe->end2.lock();
@@ -1164,7 +1193,11 @@ int VRPipeSystem::splitSegment(int sID) {
 }
 
 int VRPipeSystem::disconnect(int nID, int sID) {
-    VRLock lock(*modelMutex);
+    auto& ontology = mainState.ontology;
+    auto& nodes = mainState.nodes;
+    auto& segments = mainState.segments;
+    auto& graph = mainState.graph;
+
     rebuildMesh = true;
     int cID = graph->split(nID, sID);
 
@@ -1199,75 +1232,66 @@ void VRPipeSystem::setDoVisual(bool b, float s) {
     if (!b) updateInspection(0);
 }
 
-void VRPipeSystem::setTimeScale(double s) {
-    VRLock lock(*modelMutex);
-    timeScale = s;
-}
-double VRPipeSystem::getSimulationTime() {
-    VRLock lock(*modelMutex);
-    return simTime;
-}
+void VRPipeSystem::setTimeScale(double s) { timeScale = s; } // atomic
+double VRPipeSystem::getSimulationTime() { return simTime; } // atomic
 
-void VRPipeSystem::setVisuals(vector<string> ls) {
-    VRLock lock(*modelMutex);
-    layers = ls;
-}
+void VRPipeSystem::setVisuals(vector<string> ls) { layers = ls; }
 void VRPipeSystem::setTemperatureVisualScale(double T1, double T2) {
-    VRLock lock(*modelMutex);
     colorTempMin = T1;
     colorTempMax = T2;
 }
 
 VREntityPtr VRPipeSystem::getEntity(string name) {
     if (!nodesByName.count(name)) return 0;
+    auto& nodes = mainState.nodes;
     int nID = nodesByName[name];
     return nodes[nID]->entity;
 }
 
 PosePtr VRPipeSystem::getNodePose(int i) {
-    VRLock lock(*modelMutex);
+    auto& graph = mainState.graph;
     return graph->getPosition(i);
 }
 double VRPipeSystem::getPipeRadius(int i) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     return segments[i]->radius;
 }
 double VRPipeSystem::getSegmentPressure(int i) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     auto e1 = segments[i]->end1.lock();
     auto e2 = segments[i]->end2.lock();
     return e1 && e2 ? (e1->pressure+e2->pressure)*0.5 : 0.0;
 }
 Vec2d VRPipeSystem::getSegmentGradient(int i) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     auto e1 = segments[i]->end1.lock();
     auto e2 = segments[i]->end2.lock();
     return e1 && e2 ? Vec2d(e1->pressure, e2->pressure) : Vec2d();
 }
 Vec2d VRPipeSystem::getSegmentHead(int i) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     auto e1 = segments[i]->end1.lock();
     auto e2 = segments[i]->end2.lock();
     return e1 && e2 ? Vec2d(e1->hydraulicHead, e2->hydraulicHead) : Vec2d();
 }
 double VRPipeSystem::getSegmentDensity(int i) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     return segments[i]->fluid.effectiveDensity;
 }
 Vec2d VRPipeSystem::getSegmentFlow(int i) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     auto e1 = segments[i]->end1.lock();
     auto e2 = segments[i]->end2.lock();
     return e1 && e2 ? Vec2d(e1->flow, e2->flow) : Vec2d();
 }
 Vec2d VRPipeSystem::getSegmentHeadFlow(int i) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     auto e1 = segments[i]->end1.lock();
     auto e2 = segments[i]->end2.lock();
     return e1 && e2 ? Vec2d(e1->headFlow, e2->headFlow) : Vec2d();
 }
 Vec2d VRPipeSystem::getSegmentTemperature(int i) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     auto e1 = segments[i]->end1.lock();
     auto e2 = segments[i]->end2.lock();
     return e1 && e2 ? Vec2d(e1->fluid.temperature, e2->fluid.temperature) : Vec2d();
@@ -1288,7 +1312,7 @@ double VRPipeSystem::getValveState(int nID) {
     return e ? e->getValue("state", 1.0) : 1.0;
 }
 void VRPipeSystem::setNodeCb(int i, VRAnimCbPtr cb) {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
     if (!nodes.count(i)) return;
     nodes[i]->userCb = cb;
 }
@@ -1340,7 +1364,9 @@ double VRPipeSystem::getTankDensity(int nID) {
 }
 
 void VRPipeSystem::setPipeRadius(int i, double r) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
+    auto& graph = mainState.graph;
+    auto& materials = mainState.materials;
     auto mat = materials[segments[i]->materialID];
     segments[i]->radius = r;
     segments[i]->updateGeometry(graph, mat->friction);
@@ -1351,7 +1377,7 @@ void VRPipeSystem::setPipeRadius(int i, double r) {
 }
 
 void VRPipeSystem::setPipePressure(int i, double p1, double p2) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     auto e1 = segments[i]->end1.lock();
     auto e2 = segments[i]->end2.lock();
     if (e1) e1->pressure = p1;
@@ -1359,17 +1385,17 @@ void VRPipeSystem::setPipePressure(int i, double p1, double p2) {
 }
 
 void VRPipeSystem::setPipeTemperature(int i, double t) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     segments[i]->fluid.temperature = t;
 }
 
 void VRPipeSystem::setPipeLevel(int i, double l) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     segments[i]->level = l;
 }
 
 void VRPipeSystem::setPipeFlow(int i, double f1, double f2) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     segments[i]->end1.lock()->flow = f1;
     segments[i]->end2.lock()->flow = f2;
 }
@@ -1389,52 +1415,58 @@ void VRPipeSystem::setFlowParameters(float l) {
 }
 
 void VRPipeSystem::setSegmentMaterial(int sID, int mID) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     segments[sID]->materialID = mID;
 }
 int VRPipeSystem::addMaterial() {
-    VRLock lock(*modelMutex);
-    materials.push_back( MaterialPtr(new Material()) );
+    auto& materials = mainState.materials;
+    materials.push_back( VRPipeState::MaterialPtr(new VRPipeState::Material()) );
     return materials.size()-1;
 }
 void VRPipeSystem::setMaterialFriction(int eID, double f) {
-    VRLock lock(*modelMutex);
+    auto& materials = mainState.materials;
     materials[eID]->friction = f;
 }
 void VRPipeSystem::setMaterialThermalConductivity(int eID, double c) {
-    VRLock lock(*modelMutex);
+    auto& materials = mainState.materials;
     materials[eID]->thermalConductance = c;
 }
 
 void VRPipeSystem::setSegmentEnvironment(int sID, int mID) {
-    VRLock lock(*modelMutex);
+    auto& segments = mainState.segments;
     segments[sID]->environmentID = mID;
 }
+
 int VRPipeSystem::addEnvironment() {
-    VRLock lock(*modelMutex);
-    environments.push_back( EnvironmentPtr(new Environment()) );
+    auto& environments = mainState.environments;
+    environments.push_back( VRPipeState::EnvironmentPtr(new VRPipeState::Environment()) );
     return environments.size()-1;
 }
+
 void VRPipeSystem::setEnvironmentVolume(int eID, double v) {
-    VRLock lock(*modelMutex);
+    auto& environments = mainState.environments;
     environments[eID]->volume = v;
 }
+
 void VRPipeSystem::setEnvironmentTemperature(int eID, double t) {
-    VRLock lock(*modelMutex);
+    auto& environments = mainState.environments;
     environments[eID]->temperature = t;
 }
+
 void VRPipeSystem::setEnvironmentHeatloss(int eID, double H, double T) {
-    VRLock lock(*modelMutex);
+    auto& environments = mainState.environments;
     environments[eID]->heatLossCoefficient = H;
     environments[eID]->outsideTemperature = T;
 }
+
 double VRPipeSystem::getEnvironmentTemperature(int eID) {
-    VRLock lock(*modelMutex);
+    auto& environments = mainState.environments;
     return environments[eID]->temperature;
 }
 
 void VRPipeSystem::updateInspection(int nID) {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
+    auto& graph = mainState.graph;
     if (!doVisual) {
         if (inspectionTool) {
             inspectionTool->clear();
@@ -1500,7 +1532,10 @@ void VRPipeSystem::updateInspection(int nID) {
 }
 
 void VRPipeSystem::updateVisual() {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
+    auto& segments = mainState.segments;
+    auto& graph = mainState.graph;
+
     auto sign = [](double v) { return (v > 0) - (v < 0); };
 
     if (!doVisual && !visuals) return;
@@ -2215,6 +2250,8 @@ double VRPipeSystem::clamp(double x, double a, double b, bool warn, string lbl) 
 }
 
 void VRPipeSystem::updateNodePaths() {
+    auto& nodes = workState.nodes;
+
     for (auto n : nodes) {
         auto node = n.second;
         auto entity = node->entity;
@@ -2301,6 +2338,10 @@ void VRPipeSystem::updateNodePaths() {
 }
 
 void VRPipeSystem::updateNodeChains() {
+    auto& nodeChains = workState.nodeChains;
+    auto& nodes = workState.nodes;
+    auto& graph = workState.graph;
+
     vector<Vec2i> chainsToMerge;
     map<int, bool> chainsToOrder;
 
@@ -2433,6 +2474,10 @@ void VRPipeSystem::updateNodeChains() {
 }
 
 void VRPipeSystem::assignBoundaryPressures(double dt, double dT) {
+    auto& nodes = workState.nodes;
+    auto& graph = workState.graph;
+    auto& segments = workState.segments;
+
     for (auto n : nodes) {
         auto node = n.second;
         auto entity = node->entity;
@@ -2557,6 +2602,9 @@ class SparseMatrix {
 };
 
 void VRPipeSystem::solveNodeHeads(double dt) {
+    auto& nodes = workState.nodes;
+    auto& segments = workState.segments;
+
     struct Solver {
         int N = 0;
         SparseMatrix   A;
@@ -3778,6 +3826,9 @@ void VRPipeSystem::solveNodeHeads(double dt) {
 }
 
 void VRPipeSystem::computeHeadFlows(double dt) {
+    auto& nodes = workState.nodes;
+    auto& segments = workState.segments;
+
     auto sign = [](double v) { return (v > 0) - (v < 0); };
 
     auto computeLaminarFlow = [&](const double& dP, const VRPipeSegmentPtr& pipe, bool halfLength) -> double {
@@ -3902,6 +3953,11 @@ void VRPipeSystem::computeHeadFlows(double dt) {
 }
 
 void VRPipeSystem::computeMaxFlows(double dt) {
+    auto& nodes = workState.nodes;
+    auto& segments = workState.segments;
+    auto& nodeChains = workState.nodeChains;
+    auto& graph = workState.graph;
+
     int Nitr = 30;
     double eps1 = 1e-12;
     double eps2 = 1e-10;
@@ -4418,6 +4474,9 @@ void VRPipeSystem::computeMaxFlows(double dt) {
 }
 
 void VRPipeSystem::updateLevels(double dt) {
+    auto& nodes = workState.nodes;
+    auto& segments = workState.segments;
+
     auto sign = [](double v) { return (v > 0) - (v < 0); };
 
     for (auto n : nodes) {
@@ -4557,6 +4616,10 @@ void VRPipeSystem::updateLevels(double dt) {
 }
 
 void VRPipeSystem::updatePressurization(double dt) {
+    auto& nodes = workState.nodes;
+    auto& segments = workState.segments;
+    auto& graph = workState.graph;
+
     auto copyUnpressurized = [&](vector<VRPipeEndPtr>& ends) {
         bool isP = true;
         for (auto& e : ends) if (!e->pressurized) isP = false;
@@ -4679,6 +4742,8 @@ void VRPipeSystem::updatePressurization(double dt) {
 }
 
 void VRPipeSystem::updatePressures(double dt) {
+    auto& nodes = workState.nodes;
+
     for (auto& n : nodes) {
         for (auto& e : n.second->pipes) {
             auto pipe = e->pipe.lock();
@@ -4714,6 +4779,9 @@ void VRPipeSystem::updatePressures(double dt) {
 }
 
 void VRPipeSystem::updateRegimes(double dt) {
+    auto& segments = workState.segments;
+    auto& materials = workState.materials;
+
     for (auto& s : segments) {
         auto& pipe = s.second;
         auto e1 = pipe->end1.lock();
@@ -4726,6 +4794,8 @@ void VRPipeSystem::updateRegimes(double dt) {
 }
 
 void VRPipeSystem::computeFlowMixing(double dt) {
+    auto& nodes = workState.nodes;
+    auto& segments = workState.segments;
 
     auto mixNodeFlows = [&](vector<VRPipeEndPtr> ends) {
         int N = ends.size();
@@ -4858,6 +4928,11 @@ void VRPipeSystem::computeFlowMixing(double dt) {
 }
 
 void VRPipeSystem::radiateHeat(double dt) {
+    auto& nodes = workState.nodes;
+    auto& segments = workState.segments;
+    auto& environments = workState.environments;
+    auto& materials = workState.materials;
+
     double cWtr = 4200.0;
     double cAir = 1000.0;
     double rhoAir = 1.2; // kg/m3
@@ -4934,6 +5009,8 @@ void VRPipeSystem::radiateHeat(double dt) {
 }
 
 void VRPipeSystem::updateThermalDependencies(double dt) {
+    auto& segments = workState.segments;
+
     for (auto s : segments) {
         auto& pipe = s.second;
         pipe->fluid.updateThermalDependencies();
@@ -5044,7 +5121,7 @@ void VRPipeSystem::simulate() {
 }
 
 void VRPipeSystem::printSystem() {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
     cout << "system:" << endl;
     for (auto n : nodes) {
         cout << " node " << n.second->name << endl;
@@ -5055,7 +5132,9 @@ void VRPipeSystem::printSystem() {
 }
 
 string VRPipeSystem::createSnapshot() {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
+    auto& segments = mainState.segments;
+    auto& environments = mainState.environments;
     vector<VRPipeNodePtr> _nodes;
     vector<VRPipeSegmentPtr> _segments;
     for (auto& n : nodes) _nodes.push_back(n.second);
@@ -5087,7 +5166,9 @@ string VRPipeSystem::createSnapshot() {
 }
 
 void VRPipeSystem::applySnapshot(string snapshot) {
-    VRLock lock(*modelMutex);
+    auto& nodes = mainState.nodes;
+    auto& segments = mainState.segments;
+    auto& environments = mainState.environments;
     vector<VRPipeNodePtr> _nodes;
     vector<VRPipeSegmentPtr> _segments;
     for (auto& n : nodes) _nodes.push_back(n.second);

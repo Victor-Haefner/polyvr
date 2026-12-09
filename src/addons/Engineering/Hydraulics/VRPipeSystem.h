@@ -3,6 +3,7 @@
 
 #include <map>
 #include <vector>
+#include <atomic>
 #include <OpenSG/OSGConfig.h>
 #include "../VREngineeringFwd.h"
 #include "core/math/VRMathFwd.h"
@@ -203,26 +204,10 @@ struct VRPipeState {
     using EnvironmentPtr = shared_ptr<Environment>;
     using MaterialPtr = shared_ptr<Material>;
 
-    bool doVisual = false;
-    bool rebuildMesh = true;
-    float spread = 0.1;
-    double latency = 0.001;
-    vector<string> layers = { "p", "d", "v", "n" };
-    double colorTempMin = 20.0;
-    double colorTempMax = 100.0;
-
-    double timeScale = 1.0;
-    double simTime = 0.0;
-    bool debugVerbose = false;
-    double gravity = 9.81;
-    double atmosphericPressure = 101325; // Pa at sea level (1 atm)
-    //double atmosphericPressure = 0.0; // set to 0 because its just a global offset
-
-    double defaultDensity = 1000.0; // kg / m3
-    double defaultViscosity = 1e-3; // Pa.s at 20 C
+    GraphPtr graph;
+    VROntologyPtr ontology;
 
     map<int, VRPipeNodePtr> nodes;
-    map<string, int> nodesByName;
     map<int, VRPipeSegmentPtr> segments;
     map<int, vector<int>> nodeChains;
     vector<EnvironmentPtr> environments;
@@ -232,16 +217,33 @@ struct VRPipeState {
 class VRPipeSystem : public VRTransform {
 	private:
         VRMutexPtr modelMutex;
-        GraphPtr graph;
-        VROntologyPtr ontology;
-
         VRUpdateCbPtr updateCb;
         VRObjectPtr visuals;
         VRAnalyticGeometryPtr inspectionTool;
         int inspected = -1;
 
+        bool doVisual = false;
+        atomic<bool> rebuildMesh = true;
+        float spread = 0.1;
+        double latency = 0.001;
+        vector<string> layers = { "p", "d", "v", "n" };
+        double colorTempMin = 20.0;
+        double colorTempMax = 100.0;
+
+        atomic<double> timeScale = 1.0;
+        atomic<double> simTime = 0.0;
+        bool debugVerbose = false;
+        const double gravity = 9.81;
+        const double atmosphericPressure = 101325; // Pa at sea level (1 atm)
+        //double atmosphericPressure = 0.0; // set to 0 because its just a global offset
+
+        double defaultDensity = 1000.0; // kg / m3
+        double defaultViscosity = 1e-3; // Pa.s at 20 C
+
+        map<string, int> nodesByName;
+
         VRPipeState workState;
-        VRPipeState visuState;
+        VRPipeState mainState;
 
         void initOntology();
 
