@@ -125,7 +125,7 @@ bool VRThreadManager::stopThread(int id, int tries) {
     t->control_flag = false;
 
     int k = 0;
-    while (t->status != 2) {
+    while (tries >= 0 && t->status != 2) { // ues negative tries to skip polling and join directly
         if (k == tries) { cout << "Warning: thread " << id << " won't stop" << endl; return false; }
         k++;
         osgSleep(10);

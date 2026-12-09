@@ -618,32 +618,31 @@ struct VRPipeSystem::SimulationThread {
         tID = scene->initThread(worker, "pipe simulation", true);
     }
 
-    ~SimulationThread() { stop(); }
-
     void stop() {
-        notifications.clear();
         auto scene = VRScene::getCurrent();
-        if (scene) scene->stopThread(tID);
+        if (scene) scene->stopThread(tID, -1);
     }
 
     void run(const VRThreadPtr& thread) {
         if (!thread->control_flag) return;
 
-        double T = 0;
+        VRTimer timer;
         {
             VRLock lock(*system.modelMutex);
-            VRTimer timer;
             if (!thread->control_flag) return;
             system.simulate();
-            T = timer.stop();
         }
-        doFrameSleep(T, 60);
+        doFrameSleep(timer.stop(), 60);
     }
 
     void handleNotifications() {
-        VRLock lock(*system.modelMutex);
-        auto nv = notifications;
-        notifications.clear();
+        vector<pair<VRAnimCbPtr, double>> nv;
+
+        {
+            VRLock lock(*system.modelMutex);
+            nv.swap(notifications);
+        }
+
         for (const auto& n : nv) (*n.first)(n.second);
     }
 };
@@ -663,7 +662,7 @@ VRPipeSystem::VRPipeSystem() : VRTransform("pipeSystem"), modelMutex(make_shared
 }
 
 VRPipeSystem::~VRPipeSystem() {
-    simulationThread.reset();
+    if (simulationThread) simulationThread->stop();
 }
 
 VRPipeSystemPtr VRPipeSystem::create() { return VRPipeSystemPtr( new VRPipeSystem() ); }
@@ -4942,15 +4941,14 @@ void VRPipeSystem::updateThermalDependencies(double dt) {
 }
 
 void VRPipeSystem::update() {
-
 #ifndef WASM
-    VRLock lock(*modelMutex);
-    if (!simulationThread && timeScale >= 1e-5) {
+    if (!simulationThread) {
+        VRLock lock(*modelMutex);
+        if (timeScale < 1e-5) return;
         simulationThread = make_unique<SimulationThread>(*this);
         simulationThread->start();
     }
 
-    if (!simulationThread) return;
     updateVisual();
     simulationThread->handleNotifications();
 #else
