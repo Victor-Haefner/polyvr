@@ -244,6 +244,11 @@ class VRPipeSystem : public VRTransform {
 
         VRPipeState workState;
         VRPipeState mainState;
+        unsigned long long modelRevision = 0;
+        bool workMeshChanged = false;
+
+        void prepareWorkState();
+        void publishWorkState();
 
         void initOntology();
 
@@ -263,7 +268,7 @@ class VRPipeSystem : public VRTransform {
         struct SimulationThread;
         unique_ptr<SimulationThread> simulationThread;
 
-        void simulate(); // Caller holds modelMutex.
+        double simulate(double scale);
         void notifyNode(const VRAnimCbPtr& callback, double value);
 
         void updateNodePaths();
