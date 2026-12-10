@@ -23,6 +23,7 @@
 #include <TopLoc_Location.hxx>
 #include <TColgp_Array1OfPnt2d.hxx>
 #include <Poly_Triangulation.hxx>
+#include <Standard_Version.hxx>
 #include <Quantity_Color.hxx>
 #include <TShort_Array1OfShortReal.hxx>
 #include <BRepMesh_FastDiscret.hxx>
@@ -127,24 +128,37 @@ class STEPLoader {
             Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
             if (tri.IsNull()) return;
 
+            const int nodeCount = tri->NbNodes();
+#if OCC_VERSION_HEX < 0x070600
             const TColgp_Array1OfPnt& nodes = tri->Nodes();
+#endif
             int i0 = data.size();
 
             // face vertices
-            for (int i = 1; i <= nodes.Length(); ++i) {
+            for (int i = 1; i <= nodeCount; ++i) {
+#if OCC_VERSION_HEX >= 0x070600
+                gp_Pnt pnt = tri->Node(i).Transformed(loc);
+#else
                 gp_Pnt pnt = nodes(i).Transformed(loc);
+#endif
                 Pnt3d pos(pnt.X(), pnt.Y(), pnt.Z());
                 data.pushPos( pos );
             }
 
             // face normals
             if (tri->HasUVNodes()) {
+#if OCC_VERSION_HEX < 0x070600
                 const TColgp_Array1OfPnt2d& uvs = tri->UVNodes();
+#endif
                 BRepGProp_Face prop(face);
                 gp_Vec n;
                 gp_Pnt pnt;
-                for (int i=1; i<=uvs.Length(); i++) {
+                for (int i = 1; i <= nodeCount; ++i) {
+#if OCC_VERSION_HEX >= 0x070600
+                    gp_Pnt2d uv = tri->UVNode(i);
+#else
                     gp_Pnt2d uv = uvs(i);
+#endif
                     prop.Normal(uv.X(),uv.Y(),pnt,n);
                     Vec3d norm(n.X(), n.Y(), n.Z());
                     data.pushNorm( norm );
@@ -164,7 +178,7 @@ class STEPLoader {
             if (useVertexColors) {
                 auto faceC = getColor(face);
                 if (!faceC.valid) faceC.col = color;//Color3f(0.5,0.9,0.4);
-                for (int i = 1; i <= nodes.Length(); ++i) data.pushColor( faceC.col );
+                for (int i = 1; i <= nodeCount; ++i) data.pushColor( faceC.col );
             }
         }
 
@@ -363,7 +377,8 @@ class STEPLoader {
                 Handle(XCAFApp_Application) anApp = XCAFApp_Application::GetApplication();
                 anApp->NewDocument("MDTV-XCAF",aDoc);
 
-                STEPCAFControl_Reader reader(on_update);
+                //STEPCAFControl_Reader reader(on_update); // TODO: find a modern way to get the progress
+                STEPCAFControl_Reader reader;
                 cout << " Reader start reading!! " << endl;
                 auto status = reader.ReadFile(path.c_str());
                 cout << " Reader status: " << statusToStr(status) << endl;
@@ -545,7 +560,8 @@ class STEPLoader {
             //cout << "step convert shape, ld: " << linear_deflection << endl;
 
             try {
-                BRepMesh_IncrementalMesh mesher(shape, linear_deflection, relative_deflection, angular_deflection, true, on_update); // shape, linear deflection, relative to edge length, angular deflection, paralellize
+                //BRepMesh_IncrementalMesh mesher(shape, linear_deflection, relative_deflection, angular_deflection, true, on_update); // shape, linear deflection, relative to edge length, angular deflection, paralellize
+                BRepMesh_IncrementalMesh mesher(shape, linear_deflection, relative_deflection, angular_deflection, true); // shape, linear deflection, relative to edge length, angular deflection, paralellize
             }
             catch(exception& e) { cout << " Warning in STEP convertGeo: " << e.what() << endl;  return 0; }
             catch(...) { cout << " Warning in STEP convertGeo: unknown exception" << endl; return 0; }

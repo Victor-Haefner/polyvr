@@ -281,6 +281,7 @@
 			<Add option="-DWITHOUT_NUMPY" />
 			<Add option="-DWITHOUT_COCOA" />
 			<Add option="-DUSE_IFC4" />
+			<Add option="-DIFOPSH_SAFE_INSTANCE" />
 			<Add directory="/usr/include/pango-1.0" />
 			<Add directory="/usr/include/glib-2.0" />
 			<Add directory="/usr/include/freetype2" />
@@ -314,7 +315,6 @@
 			<Add option="-lTKernel" />
 			<Add option="-lTKMath" />
 			<Add option="-lTKBRep" />
-			<Add option="-lIfcGeom" />
 			<Add option="-lTKGeomBase" />
 			<Add option="-lTKGeomAlgo" />
 			<Add option="-lTKG3d" />
@@ -326,17 +326,14 @@
 			<Add option="-lTKBool" />
 			<Add option="-lTKBO" />
 			<Add option="-lTKFillet" />
-			<Add option="-lTKSTEP" />
+			<Add option="-lTKDESTEP" />
 			<Add option="-lTKXSBase" />
 			<Add option="-lTKXCAF" />
 			<Add option="-lTKLCAF" />
-			<Add option="-lTKXDESTEP" />
-			<Add option="-lTKIGES" />
+			<Add option="-lTKDEIGES" />
 			<Add option="-lTKOffset" />
-			<Add option="-lTKSTEPAttr" />
-			<Add option="-lTKSTEP209" />
-			<Add option="-lTKSTEPBase" />
-			<Add option="-lIfcParse" />
+			<Add option="-lifcopenshell_geometry" />
+			<Add option="-lifcopenshell_parse" />
 			<Add option="`pkg-config icu-i18n --libs`" />
 			<Add option="`pkg-config python3-embed --libs`" />
 			<Add option="-lcef" />
@@ -434,7 +431,8 @@
 			<Add option="-lmdbsql" />
 			<Add option="-lmdb" />
 			<Add option="-lxcb" />
-			<Add option="-Wl,-rpath=/usr/lib/x86_64-linux-gnu:/usr/lib/OCE" />
+			<Add option="-Wl,-rpath-link=/usr/lib/IFC:/usr/lib/OCE" />
+			<Add option="-Wl,-rpath=/usr/lib/x86_64-linux-gnu:/usr/lib/OCE:/usr/lib/IFC" />
 			<Add directory="/usr/lib/virtuose" />
 			<Add directory="/usr/lib/opensg" />
 			<Add directory="/usr/lib/CEF" />
