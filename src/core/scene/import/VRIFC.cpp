@@ -1,5 +1,12 @@
 #ifndef NO_IFC
 
+#include <ifcparse/file.h>
+#include <ifcgeom/converter.h>
+#include <ifcgeom/conversion_settings.h>
+#include <ifcgeom/element.h>
+#include <ifcgeom/kernel_registry.h>
+#include <ifcgeom/representation.h>
+
 #include "VRIFC.h"
 #include "core/objects/geometry/VRGeometry.h"
 #include "core/objects/geometry/VRGeoData.h"
@@ -7,13 +14,6 @@
 #include "core/utils/toString.h"
 #include "core/scene/import/VRSTEPCascade.h"
 #include "addons/Semantics/Reasoning/VROntology.h"
-
-#include <ifcparse/file.h>
-#include <ifcgeom/converter.h>
-#include <ifcgeom/conversion_settings.h>
-#include <ifcgeom/element.h>
-#include <ifcgeom/kernel_registry.h>
-#include <ifcgeom/representation.h>
 
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
