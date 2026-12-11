@@ -85,7 +85,10 @@ VRPropertyPtr VREntity::getConceptProperty(string name, bool warn) {
 
 vector<VRPropertyPtr> VREntity::getConceptProperties() {
     vector<VRPropertyPtr> res;
-    for (auto c : getConcepts()) for (auto p : c->properties) res.push_back(p.second);
+    for (const auto& c : getConcepts()) {
+        const auto properties = c->getLocalProperties();
+        res.insert(res.end(), properties.begin(), properties.end());
+    }
     return res;
 }
 

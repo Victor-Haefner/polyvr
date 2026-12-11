@@ -43,14 +43,14 @@ VRConceptWidget::VRConceptWidget(VRGuiSemantics* m, VRConceptPtr concept_) : VRS
 
 
     auto store = GTK_TREE_STORE( gtk_tree_view_get_model(treeview) );
-    for (auto p : concept->properties) {
+    for (const auto& p : concept_->getLocalProperties()) {
         GtkTreeIter itr;
         gtk_tree_store_append(store, &itr, 0);
-        setPropRow(&itr, p.second->getName(), p.second->type, "black", 0);
+        setPropRow(&itr, p->getName(), p->getType(), "black", 0);
     }*/
 }
 
-int VRConceptWidget::ID() { return concept_->ID; }
+int VRConceptWidget::ID() { return concept_->getID(); }
 
 void VRConceptWidget::on_edit_prop_clicked() {
     if (!selected_property) return;
@@ -128,12 +128,12 @@ void VRConceptWidget::update() {
     /*auto store = GTK_TREE_STORE( gtk_tree_view_get_model(treeview) );
 
     gtk_tree_store_clear(store);
-    for (auto p : concept->properties) {
+    for (const auto& p : concept_->getLocalProperties()) {
         GtkTreeIter itr;
         gtk_tree_store_append(store, &itr, 0);
-        if (selected_property && p.second->getName() == selected_property->getName())
-            setPropRow(&itr, p.second->getName(), p.second->type, "green", 1);
-        else setPropRow(&itr, p.second->getName(), p.second->type, "black", 0);
+        if (selected_property && p->getName() == selected_property->getName())
+            setPropRow(&itr, p->getName(), p->getType(), "green", 1);
+        else setPropRow(&itr, p->getName(), p->getType(), "black", 0);
     }*/
 }
 
@@ -145,7 +145,7 @@ void VRConceptWidget::reparent(VREntityWidgetPtr w) {}
 
 void VRConceptWidget::reparent(VRConceptWidgetPtr w) {
     VRConceptPtr c = w->concept_;
-    if (c->hasParent(concept_) && c->parents.size() > 1) { // remove parent if he has at least two!
+    if (c->hasParent(concept_) && c->getParents().size() > 1) { // remove parent if he has at least two!
         c->removeParent(concept_);
         manager->disconnect(ptr(), w);
     } else { // add parent

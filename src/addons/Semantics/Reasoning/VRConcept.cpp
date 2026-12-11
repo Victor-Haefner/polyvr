@@ -132,6 +132,20 @@ void VRConcept::getProperties(map<string, VRPropertyPtr>& res, bool inherited) {
     for (auto p : properties) res[p.second->getName()] = p.second;
 }
 
+vector<VRPropertyPtr> VRConcept::getLocalProperties() const {
+    vector<VRPropertyPtr> res;
+    res.reserve(properties.size());
+    for (const auto& property : properties) res.push_back(property.second);
+    return res;
+}
+
+vector<VRPropertyPtr> VRConcept::getAnnotations() const {
+    vector<VRPropertyPtr> res;
+    res.reserve(annotations.size());
+    for (const auto& annotation : annotations) res.push_back(annotation.second);
+    return res;
+}
+
 void VRConcept::detach() {
     for (auto p : getParents()) p->removeChild( ptr() );
     //for (auto c : children) c.second->removeParent( ptr() );

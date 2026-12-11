@@ -216,7 +216,7 @@ map<int, vector<VRConceptPtr>> VROntology::getChildrenMap() {
     map<int, vector<VRConceptPtr>> res;
     for (auto wc : concepts) {
         auto c = wc.second.lock();
-        if (c) for (auto p : c->parents) res[p.second->ID].push_back(c);
+        if (c) for (const auto& parent : c->getParents()) res[parent->getID()].push_back(c);
     }
     return res;
 }
@@ -243,11 +243,17 @@ VROntologyPtr VROntology::createSimulationSnapshot() const {
 
         // Snapshot concepts are private to the snapshot and bypass the global concept registry.
         conceptCopy = make_shared<VRConcept>(source->getName(), snapshot);
-        conceptCopy->ID = source->ID;
+        conceptCopy->ID = source->getID();
         snapshot->snapshotConcepts.push_back(conceptCopy);
-        for (const auto& parent : source->parents) conceptCopy->parents[parent.first] = cloneConcept(parent.second);
-        for (const auto& property : source->properties) conceptCopy->properties[property.first] = cloneProperty(property.second);
-        for (const auto& annotation : source->annotations) conceptCopy->annotations[annotation.first] = cloneProperty(annotation.second);
+        for (const auto& parent : source->getParents()) {
+            if (auto clonedParent = cloneConcept(parent)) clonedParent->append(conceptCopy);
+        }
+        for (const auto& property : source->getLocalProperties()) {
+            if (auto clone = cloneProperty(property)) conceptCopy->addProperty(clone);
+        }
+        for (const auto& annotation : source->getAnnotations()) {
+            if (auto clone = cloneProperty(annotation)) conceptCopy->addAnnotation(clone);
+        }
         return conceptCopy;
     };
 
