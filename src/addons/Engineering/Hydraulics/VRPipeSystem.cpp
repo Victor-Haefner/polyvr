@@ -27,6 +27,7 @@
 
 using namespace OSG;
 
+bool doThread = true;
 double gasSpeed = 300;
 
 // fluid composition
@@ -3809,6 +3810,7 @@ void VRPipeSystem::solveNodeHeads(double dt) {
         }
 
         if (entity->is_a("Pump")) {
+            cout << " handle pump" << endl;
             if (ends.size() == 2) {
                 auto e1 = ends[0]; // suction
                 auto e2 = ends[1]; // discharge
@@ -3832,6 +3834,7 @@ void VRPipeSystem::solveNodeHeads(double dt) {
                 double rampTime = entity->getValue("rampTime", 0.5);
                 bool   isOpen   = entity->getValue("isOpen", false);
 
+                cout << "  c " << control << " s " << state << endl;
                 double alpha = clamp(dt / max(rampTime, 1e-9), 0.0, 1.0);
                 state += ((control > state) - (control < state)) * alpha;
                 state = clamp(state, 0.0, 1.0);
@@ -5253,35 +5256,43 @@ void VRPipeSystem::updateThermalDependencies(double dt) {
 
 void VRPipeSystem::update() {
 #ifndef WASM
-    bool startWorker = !simulationThread;
-    if (startWorker) {
-        VRLock lock(*modelMutex);
-        if (timeScale < 1e-5) return;
-        simulationThread = make_unique<SimulationThread>(*this);
-    }
+    if (doThread) {
+        bool startWorker = !simulationThread;
+        if (startWorker) {
+            VRLock lock(*modelMutex);
+            if (timeScale < 1e-5) return;
+            simulationThread = make_unique<SimulationThread>(*this);
+        }
 
-    auto notifications = simulationThread->syncFrame();
-    if (startWorker) simulationThread->start();
-    updateVisual();
-    for (const auto& notification : notifications) (*notification.first)(notification.second);
-#else
-    VRLock lock(*modelMutex);
-    const double scale = timeScale;
-    if (scale < 1e-5) return;
-    workState = mainState;
-    workMeshChanged = false;
-    simTime += simulate(scale);
-    mainState.nodeChains = workState.nodeChains;
-    if (workMeshChanged) rebuildMesh = true;
-    updateVisual();
+        auto notifications = simulationThread->syncFrame();
+        if (startWorker) simulationThread->start();
+        updateVisual();
+        for (const auto& notification : notifications) (*notification.first)(notification.second);
+    } else {
+#endif
+        VRLock lock(*modelMutex);
+        const double scale = timeScale;
+        if (scale < 1e-5) return;
+        workState = mainState;
+        workMeshChanged = false;
+        simTime += simulate(scale);
+        mainState.nodeChains = workState.nodeChains;
+        if (workMeshChanged) rebuildMesh = true;
+        updateVisual();
+#ifndef WASM
+    }
 #endif
 }
 
 void VRPipeSystem::notifyNode(const VRAnimCbPtr& callback, double value) {
 #ifndef WASM
-    simulationThread->pendingNotifications.emplace_back(callback, value);
-#else
-    (*callback)(value);
+    if (doThread) {
+        simulationThread->pendingNotifications.emplace_back(callback, value);
+    } else {
+#endif
+        (*callback)(value);
+#ifndef WASM
+    }
 #endif
 }
 
