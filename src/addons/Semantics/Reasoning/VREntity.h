@@ -1,6 +1,7 @@
 #ifndef VRENTITY_H_INCLUDED
 #define VRENTITY_H_INCLUDED
 
+#include <iterator>
 #include "core/math/OSGMathFwd.h"
 #include "VROntologyUtils.h"
 #include "VRProperty.h"
@@ -71,6 +72,19 @@ struct VREntity : public std::enable_shared_from_this<VREntity>, public VROntoID
         if (P) toValue(P->value, t);
         else set(prop, ::toString(t));
         return t;
+    }
+
+    template<class T> T readValue(const string& prop, T fallback, int i = 0) const {
+        auto property = properties.find(prop);
+        if (property == properties.end()) return fallback;
+        const auto& values = property->second;
+        const int count = values.size();
+        if (i < 0) i += count;
+        if (i >= 0 && i < count) {
+            const auto& value = std::next(values.begin(), i)->second;
+            if (value) toValue(value->value, fallback);
+        }
+        return fallback;
     }
 
     template<class T> vector<T> getAllValues(const string& prop) {

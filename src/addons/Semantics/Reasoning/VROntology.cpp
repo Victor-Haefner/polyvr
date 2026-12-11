@@ -14,6 +14,7 @@
 #include "core/gui/VRGuiManager.h"
 #include "core/gui/VRGuiConsole.h"
 #endif
+#include <functional>
 #include <iostream>
 
 #ifndef WITHOUT_IMGUI
@@ -215,6 +216,60 @@ VROntologyPtr VROntology::copy() {
     auto o = create(name);
     o->merge(shared_from_this());
     return o;
+}
+
+VROntologyPtr VROntology::createSimulationSnapshot() const {
+    auto snapshot = make_shared<VROntology>(name + " snapshot");
+
+    auto cloneProperty = [](const VRPropertyPtr& source) {
+        if (!source) return VRPropertyPtr();
+        auto property = VRProperty::create(source->getName(), source->type);
+        property->ID = source->ID;
+        property->value = source->value;
+        property->parents = source->parents;
+        return property;
+    };
+
+    map<const VRConcept*, VRConceptPtr> clonedConcepts;
+    function<VRConceptPtr(const VRConceptPtr&)> cloneConcept = [&](const VRConceptPtr& source) -> VRConceptPtr {
+        if (!source) return {};
+        auto& conceptCopy = clonedConcepts[source.get()];
+        if (conceptCopy) return conceptCopy;
+
+        // Snapshot concepts are private to the snapshot and bypass the global concept registry.
+        conceptCopy = make_shared<VRConcept>(source->getName(), snapshot);
+        conceptCopy->ID = source->ID;
+        snapshot->snapshotConcepts.push_back(conceptCopy);
+        for (const auto& parent : source->parents) conceptCopy->parents[parent.first] = cloneConcept(parent.second);
+        for (const auto& property : source->properties) conceptCopy->properties[property.first] = cloneProperty(property.second);
+        for (const auto& annotation : source->annotations) conceptCopy->annotations[annotation.first] = cloneProperty(annotation.second);
+        return conceptCopy;
+    };
+
+    snapshot->thing = cloneConcept(thing);
+    for (const auto& conceptEntry : concepts) snapshot->concepts[conceptEntry.first] = cloneConcept(conceptEntry.second.lock());
+    for (const auto& property : properties) snapshot->properties[property.first] = cloneProperty(property.second);
+
+    for (const auto& entry : entities) {
+        const auto& source = entry.second;
+        auto entity = VREntity::create(source->getName(), snapshot);
+        entity->ID = source->ID;
+        entity->conceptNames = source->conceptNames;
+        for (const auto& conceptEntry : source->concepts) entity->concepts.push_back(cloneConcept(conceptEntry.lock()));
+        for (const auto& property : source->properties) {
+            auto& values = entity->properties[property.first];
+            for (const auto& value : property.second) values[value.first] = cloneProperty(value.second);
+        }
+        snapshot->addEntity(entity);
+        snapshot->entitiesByName[source->getName()] = entity;
+    }
+
+    // Existing references are stored as names, including aliases in the source index.
+    for (const auto& alias : entitiesByName) {
+        if (!alias.second) continue;
+        if (auto entity = snapshot->getEntity(alias.second->ID)) snapshot->entitiesByName[alias.first] = entity;
+    }
+    return snapshot;
 }
 
 vector<VROntologyRulePtr> VROntology::getRules() {

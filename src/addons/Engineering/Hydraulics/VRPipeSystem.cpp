@@ -613,30 +613,12 @@ void VRPipeNode::fromXML(XMLElementPtr n) {
 
 #ifndef WASM
 void VRPipeSystem::prepareWorkState() {
-    // Keep the worker's entity namespace separate from the live ontology.
     workState = VRPipeState();
     workState.graph = Graph::create();
     workState.graph->getNodes() = mainState.graph->getNodes();
     workState.graph->getEdges() = mainState.graph->getEdges();
     workState.nodeChains = mainState.nodeChains;
-    workState.ontology = make_shared<VROntology>("PipeSystem worker");
-    workState.ontology->thing = mainState.ontology->thing;
-    workState.ontology->concepts = mainState.ontology->concepts;
-
-    for (const auto& entry : mainState.ontology->entities) {
-        const auto& source = entry.second;
-        auto entity = VREntity::create(source->getName(), workState.ontology);
-        entity->ID = source->ID;
-        entity->concepts = source->concepts;
-        entity->conceptNames = source->conceptNames;
-        for (const auto& property : source->properties) {
-            for (const auto& value : property.second) {
-                entity->properties[property.first][value.first] = value.second->copy();
-            }
-        }
-        workState.ontology->addEntity(entity);
-        workState.ontology->entitiesByName[source->getName()] = entity;
-    }
+    workState.ontology = mainState.ontology->createSimulationSnapshot();
 
     for (const auto& material : mainState.materials) workState.materials.push_back(make_shared<VRPipeState::Material>(*material));
     for (const auto& environment : mainState.environments) workState.environments.push_back(make_shared<VRPipeState::Environment>(*environment));
@@ -668,7 +650,11 @@ void VRPipeSystem::publishWorkState() {
         const auto& source = entry.second;
         auto particle = VREntity::create(source->getName(), mainState.ontology);
         particle->ID = entry.first;
-        particle->concepts = source->concepts;
+        for (const auto& conceptEntry : source->concepts) {
+            if (auto workerConcept = conceptEntry.lock()) {
+                if (auto liveConcept = mainState.ontology->getConcept(workerConcept->getName())) particle->addConcept(liveConcept);
+            }
+        }
         particle->conceptNames = source->conceptNames;
         mainState.ontology->addEntity(particle);
         renamedParticles[source->getName()] = particle->getName();
@@ -4021,7 +4007,7 @@ void VRPipeSystem::solveNodeHeads(double dt) {
 
         if (entity->is_a("FlowSource")) {
             if (ends.size() > 0) {
-                double Q = entity->getValue("flow", 0.0);
+                double Q = entity->readValue("flow", 0.0);
                 Q /= ends.size();
                 for (auto& e : ends) addForcedEndFlow(solver, e, Q);
             }
@@ -4229,7 +4215,7 @@ void VRPipeSystem::computeHeadFlows(double dt) {
 
         if (entity->is_a("FlowSource")) {
             if (ends.size() > 0) {
-                double Q = entity->getValue("flow", 0.0);
+                double Q = entity->readValue("flow", 0.0);
                 Q /= ends.size();
                 for (auto& e1 : ends) {
                     auto p = e1->pipe.lock();

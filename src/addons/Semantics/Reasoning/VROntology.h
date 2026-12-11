@@ -42,6 +42,7 @@ struct VROntology : public std::enable_shared_from_this<VROntology>, public VRNa
 
     void merge(VROntologyPtr o);
     VROntologyPtr copy();
+    VROntologyPtr createSimulationSnapshot() const; // without reasoning rules or callbacks
     void addModule(VROntologyPtr onto);
     void addModule(string mod);
     void loadModule(string path);
@@ -88,6 +89,9 @@ struct VROntology : public std::enable_shared_from_this<VROntology>, public VRNa
 
     void save(XMLElementPtr e, int p) override;
     void load(XMLElementPtr e, VRStorageContextPtr context = 0) override;
+
+private:
+    vector<VRConceptPtr> snapshotConcepts;
 };
 
 OSG_END_NAMESPACE;
