@@ -112,8 +112,8 @@ bool VRReasoner::builtin(VRStatementPtr s, VRSemanticContextPtr c) {
     if (s->terms.size() < 2) return false;
     if (!s->terms[1].var) return false;
     string cb_name = s->terms[0].str;
-    if (!c->onto->builtins.count(cb_name)) return false;
-    auto& builtin = c->onto->builtins[cb_name];
+    auto builtin = c->onto->getBuiltin(cb_name);
+    if (!builtin) return false;
 
     vector< map<VREntity*, vector<string> > > params; // get parameters
 

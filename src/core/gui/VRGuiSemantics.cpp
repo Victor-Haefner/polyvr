@@ -134,24 +134,25 @@ void VRGuiSemantics::updateCanvas() {
 
     if (current) {
         auto cMap = current->getChildrenMap();
-        travConcepts(cMap, current->thing, 0, 0, 0);
+        auto root = current->getConcept("Thing");
+        travConcepts(cMap, root, 0, 0, 0);
         auto layout = canvas->getLayout();
-        layout->fixNode( canvas->getNode(current->thing->ID) );
+        layout->fixNode( canvas->getNode(root->ID) );
 
-        for (auto e : current->entities) {
-            auto ew = VREntityWidgetPtr( new VREntityWidget(this, canvas->getCanvas(), e.second) );
+        for (const auto& e : current->getEntities("")) {
+            auto ew = VREntityWidgetPtr( new VREntityWidget(this, canvas->getCanvas(), e) );
             canvas->addWidget(ew->ID(), ew);
             canvas->addNode(ew->ID());
             ew->move(Vec2d(150,150));
-            for ( auto c : e.second->getConcepts() ) connect(canvas->getWidget(c->ID), ew, "#FFEE00");
+            for ( auto c : e->getConcepts() ) connect(canvas->getWidget(c->ID), ew, "#FFEE00");
         }
 
-        for (auto r : current->rules) {
-            auto rw = VRRuleWidgetPtr( new VRRuleWidget(this, canvas->getCanvas(), r.second) );
+        for (const auto& r : current->getRules()) {
+            auto rw = VRRuleWidgetPtr( new VRRuleWidget(this, canvas->getCanvas(), r) );
             canvas->addWidget(rw->ID(), rw);
             canvas->addNode(rw->ID());
             rw->move(Vec2d(150,150));
-            if (auto c = current->getConcept( r.second->associatedConcept) )
+            if (auto c = current->getConcept( r->associatedConcept) )
                 connect(canvas->getWidget(c->ID), rw, "#00DD00");
         }
     }

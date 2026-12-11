@@ -285,6 +285,11 @@ vector<VROntologyRulePtr> VROntology::getRules() {
     return res;
 }
 
+VRCallbackStrWrapperPtr VROntology::getBuiltin(const string& name) const {
+    auto builtin = builtins.find(name);
+    return builtin == builtins.end() ? nullptr : builtin->second;
+}
+
 VROntologyRulePtr VROntology::addRule(string rule, string ac) {
     for (auto r : rules) if (r.second->rule == rule) return r.second;
     VROntologyRulePtr r = VROntologyRule::create(rule, ac);
@@ -348,6 +353,8 @@ vector<VREntityPtr> VROntology::getEntities(string concept_) {
     } else for (auto i : entities) res.push_back(i.second);
     return res;
 }
+
+map<string, VREntityPtr> VROntology::getEntitiesByName() const { return entitiesByName; }
 
 string VROntology::toString() {
     string res = "Taxonomy:\n";

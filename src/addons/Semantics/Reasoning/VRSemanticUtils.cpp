@@ -393,10 +393,11 @@ void VRSemanticContext::init() {
     if (!onto) return;
 
     //cout << "Init VRSemanticContext:" << endl;
-    for (auto i : onto->entities) {
-        if (i.second->getConcepts().size() == 0) { cout << "VRSemanticContext::VRSemanticContext instance " << i.second->getName() << " has no concepts!" << endl; continue; }
-        vars[i.second->getName()] = Variable::create( onto, i.second->getConcepts()[0]->getName(), { i.second->getName() }, ptr() );
-        //cout << " add instance " << i.second->toString() << endl;
+    for (const auto& entity : onto->getEntities("")) {
+        auto c = entity->getConcept();
+        if (!c) { cout << "VRSemanticContext::VRSemanticContext instance " << entity->getName() << " has no concepts!" << endl; continue; }
+        vars[entity->getName()] = Variable::create( onto, c->getName(), { entity->getName() }, ptr() );
+        //cout << " add instance " << entity->toString() << endl;
     }
 
     for ( auto r : onto->getRules()) {

@@ -644,22 +644,22 @@ void VRPipeSystem::prepareWorkState() {
 }
 
 void VRPipeSystem::publishWorkState() {
+    const auto workEntities = workState.ontology->getEntities("");
     map<string, string> renamedParticles;
-    for (const auto& entry : workState.ontology->entities) {
-        if (mainState.ontology->getEntity(entry.first)) continue;
-        const auto& source = entry.second;
+    for (const auto& source : workEntities) {
+        if (mainState.ontology->getEntity(source->ID)) continue;
         auto particle = VREntity::create(source->getName(), mainState.ontology);
-        particle->ID = entry.first;
+        particle->ID = source->ID;
         for (const auto& workerConcept : source->getConcepts()) {
             if (auto liveConcept = mainState.ontology->getConcept(workerConcept->getName())) particle->addConcept(liveConcept);
         }
         mainState.ontology->addEntity(particle);
         renamedParticles[source->getName()] = particle->getName();
     }
-    for (const auto& entry : workState.ontology->entities) {
-        auto entity = mainState.ontology->getEntity(entry.first);
+    for (const auto& source : workEntities) {
+        auto entity = mainState.ontology->getEntity(source->ID);
         const auto targetProperties = entity->getProperties();
-        for (const auto& property : entry.second->getProperties()) {
+        for (const auto& property : source->getProperties()) {
             // Preserve scene inputs when publishing an older tick.
             const auto& name = property.first;
             if (name == "state" && entity->is_a("Valve")) continue;

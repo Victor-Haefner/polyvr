@@ -90,7 +90,7 @@ void VROWLExport::write(VROntologyPtr o, string path) {
     };
 
     auto writeInstances = [&]() {
-        for (auto entity : o->entitiesByName) {
+        for (const auto& entity : o->getEntitiesByName()) {
             auto e = root->addChild("owl:NamedIndividual");
             e->setAttribute("rdf:about", ontology_ns + entity.first);
             auto t = e->addChild("rdf:type");
