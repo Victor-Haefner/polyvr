@@ -650,33 +650,37 @@ void VRPipeSystem::publishWorkState() {
         const auto& source = entry.second;
         auto particle = VREntity::create(source->getName(), mainState.ontology);
         particle->ID = entry.first;
-        for (const auto& conceptEntry : source->concepts) {
-            if (auto workerConcept = conceptEntry.lock()) {
-                if (auto liveConcept = mainState.ontology->getConcept(workerConcept->getName())) particle->addConcept(liveConcept);
-            }
+        for (const auto& workerConcept : source->getConcepts()) {
+            if (auto liveConcept = mainState.ontology->getConcept(workerConcept->getName())) particle->addConcept(liveConcept);
         }
-        particle->conceptNames = source->conceptNames;
         mainState.ontology->addEntity(particle);
         renamedParticles[source->getName()] = particle->getName();
     }
     for (const auto& entry : workState.ontology->entities) {
         auto entity = mainState.ontology->getEntity(entry.first);
-        for (const auto& property : entry.second->properties) {
+        const auto targetProperties = entity->getProperties();
+        for (const auto& property : entry.second->getProperties()) {
             // Preserve scene inputs when publishing an older tick.
             const auto& name = property.first;
             if (name == "state" && entity->is_a("Valve")) continue;
             if ((name == "control" || name == "isOpen") && entity->is_a("Pump")) continue;
             if ((name == "pressure" || name == "density") && entity->is_a("Outlet")) continue;
             if (name == "flow" && entity->is_a("FlowSource")) continue;
+            auto targetGroup = targetProperties.find(name);
             for (const auto& item : property.second) {
-                auto& target = entity->properties[property.first][item.first];
-                if (!target) target = item.second->copy();
+                if (!item.second) continue;
+                VRPropertyPtr target;
+                if (targetGroup != targetProperties.end()) {
+                    auto slot = targetGroup->second.find(item.first);
+                    if (slot != targetGroup->second.end()) target = slot->second;
+                }
                 auto value = item.second->getValue();
                 if (property.first == "particles") {
                     auto name = renamedParticles.find(value);
                     if (name != renamedParticles.end()) value = name->second;
                 }
-                target->setValue(value);
+                if (target) target->setValue(value);
+                else entity->addProperty(item.second->copy(), name, value, item.first);
             }
         }
     }

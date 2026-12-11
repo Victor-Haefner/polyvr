@@ -85,7 +85,7 @@ void VREntityWidget::on_select_property() {
     gtk_tree_model_get(model, &itr, 6, &ID, -1);
 
     VRPropertyPtr p = 0;
-    if (type == 0) p = entity->getProperty( prop, true );
+    if (type == 0) p = entity->getConceptProperty( prop, true );
     if (type == 1) {
         auto pv = entity->getAll( prop );
         for (auto pi : pv) if (pi->ID == ID) { p = pi; break; }
@@ -103,7 +103,7 @@ void VREntityWidget::update() {
     gtk_tree_store_clear(store);
     if (!entity) return;
 
-    for (auto cp : entity->getProperties()) {
+    for (auto cp : entity->getConceptProperties()) {
         GtkTreeIter itr;
         gtk_tree_store_append(store, &itr, 0);
         bool selected = selected_concept_property == cp;

@@ -14,6 +14,7 @@
 #include "core/gui/VRGuiManager.h"
 #include "core/gui/VRGuiConsole.h"
 #endif
+#include <algorithm>
 #include <functional>
 #include <iostream>
 
@@ -64,7 +65,15 @@ void VROntology::setup(VRStorageContextPtr context) {
     auto insts = entities;
     entities.clear();
     for (auto& i : insts) {
-        for (auto c : i.second->conceptNames) i.second->addConcept( concepts[c].lock() ); // update concept
+        auto entityConcepts = i.second->getConcepts();
+        for (const auto& name : i.second->getConceptNames()) {
+            auto entry = concepts.find(name);
+            if (entry == concepts.end()) continue;
+            auto c = entry->second.lock();
+            if (c && find(entityConcepts.begin(), entityConcepts.end(), c) == entityConcepts.end()) {
+                i.second->addConcept(c);
+            }
+        }
         entities[i.second->ID] = i.second; // update ID mapping
     }
 
@@ -250,11 +259,13 @@ VROntologyPtr VROntology::createSimulationSnapshot() const {
         const auto& source = entry.second;
         auto entity = VREntity::create(source->getName(), snapshot);
         entity->ID = source->ID;
-        entity->conceptNames = source->conceptNames;
-        for (const auto& conceptEntry : source->concepts) entity->concepts.push_back(cloneConcept(conceptEntry.lock()));
-        for (const auto& property : source->properties) {
-            auto& values = entity->properties[property.first];
-            for (const auto& value : property.second) values[value.first] = cloneProperty(value.second);
+        for (const auto& c : source->getConcepts()) entity->addConcept(cloneConcept(c));
+        for (const auto& property : source->getProperties()) {
+            if (property.second.empty()) entity->clear(property.first);
+            for (const auto& value : property.second) {
+                auto clone = cloneProperty(value.second);
+                entity->addProperty(clone, property.first, clone ? clone->getValue() : string(), value.first);
+            }
         }
         snapshot->addEntity(entity);
         snapshot->entitiesByName[source->getName()] = entity;

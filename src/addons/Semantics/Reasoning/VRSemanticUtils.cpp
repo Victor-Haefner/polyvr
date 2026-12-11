@@ -127,7 +127,7 @@ bool Variable::has(VariablePtr other, VPath& path1, VPath& path2, VROntologyPtr 
         visited[e.get()] = true;
         VRReasoner::print( indent+"       search match with " + oName + " for entity: " + e->toString());
 
-        for (auto p : e->properties) { // property vectors of local entity
+        for (const auto& p : e->getProperties()) { // property vectors of local entity
             for (auto v : p.second) { // local properties
                 //cout << " prop: " << v->value << " " << oName << " " << bool(v->value == oName) << endl;
                 //if (v->value == other->value) matches[e].push_back(0); // TODO: direct match with other variable value
@@ -316,7 +316,7 @@ int VPath::size() {
 vector<string> VPath::getValue(VREntityPtr e) {
     vector<string> res;
     if (!e) return res;
-    auto onto = e->ontology.lock();
+    auto onto = e->getOntology();
     if (!onto) return res;
 
     if (size() == 1) {
@@ -342,12 +342,13 @@ vector<string> VPath::getValue(VREntityPtr e) {
         int k = 0;
         bool doSubset = getSubSet(m, k);
         vector<VRPropertyPtr> res;
-        auto prop = e->getProperty(m, true);
+        auto prop = e->getConceptProperty(m, true);
         if (!prop) return res;
-        if (!e->properties.count(prop->getName())) return res;
-        for (auto p : e->properties[prop->getName()]) res.push_back(p.second);
+        res = e->getAll(prop->getName());
         if (!doSubset) return res;
-        if (k < 0) k+=res.size();
+        const int count = res.size();
+        if (k < 0) k += count;
+        if (k < 0 || k >= count) return vector<VRPropertyPtr>();
         return vector<VRPropertyPtr>({ res[k] });
     };
 
@@ -377,10 +378,10 @@ vector<string> VPath::getValue(VREntityPtr e) {
 void VPath::setValue(string v, VREntityPtr e) {
     if (size() == 2) {
         string m = first;
-        auto prop = e->getProperty(m, true);
+        auto prop = e->getConceptProperty(m, true);
         if (!prop) return;
-        if (!e->properties.count(prop->getName())) e->set(prop->getName(), "");
-        for (auto p : e->properties[prop->getName()]) p.second->setValue( v );
+        if (!e->getProperties().count(prop->getName())) e->set(prop->getName(), "");
+        for (const auto& p : e->getAll(prop->getName())) p->setValue(v);
     }
 }
 

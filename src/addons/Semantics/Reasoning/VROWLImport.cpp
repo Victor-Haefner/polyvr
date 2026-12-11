@@ -332,13 +332,13 @@ bool VROWLImport::ProcessSubject(RDFStatement& statement, vector<RDFStatement>& 
             if (auto c = getConcept(object)) { entities[subject]->addConcept( c ); return 0; }
 
         if (annproperties.count(predicate) && annproperties[predicate]->getType() == "aprop") { // entity(subject) has an annotation(predicate) with value(object)
-            if (entities[subject]->getProperty(predicate, false)) {
+            if (entities[subject]->getConceptProperty(predicate, false)) {
                 entities[subject]->set(predicate, object); return 0;
             }
         }
 
         function<VRPropertyPtr (string)> getEntityProperty = [&](string pName) {
-            VRPropertyPtr p = entities[subject]->getProperty(pName, false);
+            VRPropertyPtr p = entities[subject]->getConceptProperty(pName, false);
             if (!p) {
                 auto prop = getProperty(pName);
                 if (prop) {

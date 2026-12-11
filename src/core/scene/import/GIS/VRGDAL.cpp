@@ -445,7 +445,7 @@ void loadSHP(string path, VRTransformPtr res, map<string, string> opts) {
         vector<VRPropertyPtr> shapeProps;
         while( (poFeature = poLayer->GetNextFeature()) != NULL ) {
             auto entShape = ontology->addEntity("shape", "Shape");
-            if (shapeProps.size() == 0) shapeProps = entShape->getProperties();
+            if (shapeProps.size() == 0) shapeProps = entShape->getConceptProperties();
 
             //cout << " fields: ";
             for( int i = 0; i < Nfields; i++ ) {
@@ -575,7 +575,7 @@ void writeSHP(VRObjectPtr obj, string path, map<string, string> options) {
         }
 
         vector<VREntityPtr> featAttribs = layerEntity->getAllEntities("features");
-        for (auto prop : featAttribs[0]->getProperties()) {
+        for (auto prop : featAttribs[0]->getConceptProperties()) {
             string type = prop->getType();
             OGRFieldType t = OFTString;
             if (type == "int") t = OFTInteger;

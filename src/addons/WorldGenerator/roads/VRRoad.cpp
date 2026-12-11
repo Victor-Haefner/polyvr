@@ -32,7 +32,7 @@ float VRRoad::getWidth() {
 VREntityPtr VRRoad::getNodeEntry( VREntityPtr node ) {
     /*string rN = entity->getName();
     string nN = node->getName();
-    auto nodeEntry = entity->ontology.lock()->process("q(e):NodeEntry(e);Node("+nN+");Road("+rN+");has("+rN+".path,e);has("+nN+",e)");
+    auto nodeEntry = entity->getOntology()->process("q(e):NodeEntry(e);Node("+nN+");Road("+rN+");has("+rN+".path,e);has("+nN+",e)");
     return nodeEntry[0];*/
 
     for (auto rp : entity->getAllEntities("path")) {

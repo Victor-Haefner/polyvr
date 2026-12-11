@@ -7,6 +7,7 @@
 #include "core/scene/VRScene.h"
 #include "core/scene/VRSemanticManager.h"
 
+#include <algorithm>
 #include <iostream>
 #include <OpenSG/OSGVector.h>
 
@@ -59,6 +60,10 @@ vector<VRConceptPtr> VREntity::getConcepts() {
 vector<string> VREntity::getConceptNames() {
     vector<string> res;
     for (auto cw : concepts) if (auto c = cw.lock()) res.push_back(c->getName());
+    // Loaded names may be available before the ontology links have been resolved.
+    for (const auto& name : conceptNames) {
+        if (find(res.begin(), res.end(), name) == res.end()) res.push_back(name);
+    }
     return res;
 }
 
@@ -72,17 +77,19 @@ string VREntity::getConceptList() {
 
 VROntologyPtr VREntity::getOntology() { return ontology.lock(); }
 
-VRPropertyPtr VREntity::getProperty(string name, bool warn) {
+VRPropertyPtr VREntity::getConceptProperty(string name, bool warn) {
     for (auto c : getConcepts()) if (auto p = c->getProperty(name, 0)) return p;
     if (warn) WARN("Warning in VREntity::getProperty: property " + name + " of " + toString() + " not found!");
     return 0;
 }
 
-vector<VRPropertyPtr> VREntity::getProperties() {
+vector<VRPropertyPtr> VREntity::getConceptProperties() {
     vector<VRPropertyPtr> res;
     for (auto c : getConcepts()) for (auto p : c->properties) res.push_back(p.second);
     return res;
 }
+
+map<string, map<int, VRPropertyPtr> > VREntity::getProperties() { return properties; }
 
 bool VREntity::hasProperty(string name) {
     for (auto c : getConcepts()) if (auto p = c->getProperty(name, 0)) return true;
@@ -90,12 +97,13 @@ bool VREntity::hasProperty(string name) {
 }
 
 void VREntity::addProperty(VRPropertyPtr prop, string name, string value, int pos) {
-    if (!properties[name].count(pos)) properties[name][pos] = prop;
-    properties[name][pos]->setValue( value );
+    auto& target = properties[name][pos];
+    if (!target) target = prop;
+    if (target && target->getValue() != value) target->setValue(value);
 }
 
 void VREntity::set(string name, string value, int pos) {
-    auto prop = getProperty(name, true);
+    auto prop = getConceptProperty(name, true);
     if (prop) prop = prop->copy();
     else {
         WARN("Warning (set): Entity " + this->name + " has no property " + name);
@@ -105,7 +113,7 @@ void VREntity::set(string name, string value, int pos) {
 }
 
 void VREntity::add(string name, string value) {
-    auto prop = getProperty(name, true);
+    auto prop = getConceptProperty(name, true);
     if (prop) prop = prop->copy();
     else {
         WARN("Warning (add): Entity " + this->name + " has no property " + name);
@@ -117,7 +125,7 @@ void VREntity::add(string name, string value) {
 }
 
 void VREntity::clear(string name) {
-    auto prop = getProperty(name, true);
+    auto prop = getConceptProperty(name, true);
     if (!prop) { WARN("Warning (clear): Entity " + this->name + " has no property " + name); return; }
     properties[name].clear();
 }
