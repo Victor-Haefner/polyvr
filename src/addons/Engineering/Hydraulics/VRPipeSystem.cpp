@@ -236,7 +236,6 @@ void VRPipeSystem::setFluidParticles(int nID, string type, double volFrac) {
 
 double VRPipeSystem::removeTankParticles(int nID, string type, double part) {
     VRLock lock(*modelMutex);
-    ++modelRevision;
     auto e = getNodeEntity(nID);
     if (!e) return 0.0;
     auto fe = e->getEntity("fluid");
@@ -261,6 +260,8 @@ double VRPipeSystem::removeTankParticles(int nID, string type, double part) {
     double volOld = fluidVolume * vF;
     double volDelta = volOld * part;
     volDelta = clamp(volDelta, 0.0, fluidVolume, true, "tank particles volume");
+    if (volDelta == 0.0) return 0.0;
+    ++modelRevision;
     double mass = d * volDelta;
 
     fluidVolume -= volDelta;
@@ -680,6 +681,7 @@ void VRPipeSystem::publishWorkState() {
             if (name == "state" && entity->is_a("Valve")) continue;
             if ((name == "control" || name == "isOpen") && entity->is_a("Pump")) continue;
             if ((name == "pressure" || name == "density") && entity->is_a("Outlet")) continue;
+            if (name == "flow" && entity->is_a("FlowSource")) continue;
             for (const auto& item : property.second) {
                 auto& target = entity->properties[property.first][item.first];
                 if (!target) target = item.second->copy();
@@ -775,7 +777,8 @@ struct VRPipeSystem::SimulationThread {
 
         if (tick == Tick::Complete) {
             // An edit during the solve takes precedence over that tick's results.
-            if (revision == system.modelRevision) {
+            const bool publish = revision == system.modelRevision;
+            if (publish) {
                 system.publishWorkState();
                 if (system.workMeshChanged) system.rebuildMesh = true;
                 system.simTime += simulatedTime;
@@ -783,6 +786,8 @@ struct VRPipeSystem::SimulationThread {
             }
             pendingNotifications.clear();
             tick = Tick::Idle;
+            // Scene callbacks can use the published time and flows before the next snapshot.
+            if (publish) return notifications;
         }
         if (tick == Tick::Ready && revision != system.modelRevision) tick = Tick::Idle;
         if (tick == Tick::Idle && system.timeScale >= 1e-5) {
@@ -1237,8 +1242,9 @@ void VRPipeSystem::addControlValvePath(int i, int A, int B, double x0, double xs
 
 void VRPipeSystem::setNodePose(int nID, PosePtr p) {
     VRLock lock(*modelMutex);
-    ++modelRevision;
     auto& graph = mainState.graph;
+    if (!p || !graph->hasNode(nID) || graph->getNode(nID).p == *p) return;
+    ++modelRevision;
     auto& segments = mainState.segments;
     auto& materials = mainState.materials;
 
