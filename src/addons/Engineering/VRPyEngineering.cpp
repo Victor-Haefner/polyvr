@@ -55,6 +55,7 @@ PyMethodDef VRPyPipeSystem::methods[] = {
     {"setVisuals", PyWrap( PipeSystem, setVisuals, "Set visual layers - ([layers])\n layers can be pressure: \"p\", density: \"d\", flow: \"v\", edge directions: \"n\"", void, vector<string> ) },
     {"setTemperatureVisualScale", PyWrap( PipeSystem, setTemperatureVisualScale, "Set temperature visual scale - (Tmin, Tmax)", void, double, double ) },
     {"getSimulationTime", PyWrap( PipeSystem, getSimulationTime, "Returns simulation time in seconds", double ) },
+    {"queueEdit", PyWrap( PipeSystem, queueEdit, "Run a callback on the scene thread between simulation ticks", void, VRUpdateCbPtr ) },
     {"setTimeScale", PyWrap( PipeSystem, setTimeScale, "Set time scale, 1.0 is rt, 0.01 is 100x slower", void, double ) },
     {"setNodePose", PyWrap( PipeSystem, setNodePose, "Set node pose by ID", void, int, PosePtr ) },
     {"disconnect", PyWrap( PipeSystem, disconnect, "Disconnect a node from a segment, keeps the segment by adding a junction to its end (nId, sID)", int, int, int ) },

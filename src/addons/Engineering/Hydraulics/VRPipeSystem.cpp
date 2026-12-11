@@ -723,6 +723,12 @@ struct VRPipeSystem::SimulationThread {
     enum class Tick { Idle, Ready, Running, Complete };
     using Notifications = vector<pair<VRAnimCbPtr, double>>;
 
+    struct PoseEdit {
+        int node;
+        PosePtr pose;
+        int frame;
+    };
+
     VRPipeSystem& system;
     VRThreadCbPtr worker;
     int tID = -1;
@@ -730,7 +736,10 @@ struct VRPipeSystem::SimulationThread {
     unsigned long long revision = 0;
     double simulatedTime = 0.0;
     decltype(VRGlobals::CURRENT_FRAME) lastSyncFrame = -1;
+    decltype(VRGlobals::CURRENT_FRAME) lastPublishFrame = -1;
     Notifications pendingNotifications;
+    vector<VRUpdateCbPtr> pendingEdits;
+    vector<PoseEdit> poseEdits;
 
     SimulationThread(VRPipeSystem& system) : system(system) {}
 
@@ -768,7 +777,7 @@ struct VRPipeSystem::SimulationThread {
         doFrameSleep(timer.stop(), 60);
     }
 
-    Notifications syncFrame() {
+    Notifications syncFrame(vector<VRUpdateCbPtr>& edits) {
         Notifications notifications;
         VRLock lock(*system.modelMutex);
         const auto frame = VRGlobals::CURRENT_FRAME;
@@ -778,25 +787,39 @@ struct VRPipeSystem::SimulationThread {
         if (tick == Tick::Complete) {
             // An edit during the solve takes precedence over that tick's results.
             const bool publish = revision == system.modelRevision;
+            tick = Tick::Idle;
             if (publish) {
+                // Restore the geometry the result was computed against, then reapply
+                // the scene's moves using the newly solved fill levels.
+                for (const auto& edit : poseEdits) {
+                    system.mainState.graph->getNode(edit.node).p = system.workState.graph->getNode(edit.node).p;
+                }
                 system.publishWorkState();
+                for (const auto& edit : poseEdits) system.applyNodePose(edit.node, edit.pose, edit.frame);
                 if (system.workMeshChanged) system.rebuildMesh = true;
                 system.simTime += simulatedTime;
                 notifications.swap(pendingNotifications);
+                lastPublishFrame = frame;
             }
+            poseEdits.clear();
             pendingNotifications.clear();
+        }
+        if (tick == Tick::Ready && (revision != system.modelRevision || system.timeScale < 1e-5)) {
             tick = Tick::Idle;
-            // Scene callbacks can use the published time and flows before the next snapshot.
-            if (publish) return notifications;
+            poseEdits.clear();
         }
-        if (tick == Tick::Ready && revision != system.modelRevision) tick = Tick::Idle;
-        if (tick == Tick::Idle && system.timeScale >= 1e-5) {
-            system.prepareWorkState();
-            system.workMeshChanged = false;
-            revision = system.modelRevision;
-            tick = Tick::Ready;
-        }
+        if (tick == Tick::Idle) edits.swap(pendingEdits);
         return notifications;
+    }
+
+    void submit() {
+        VRLock lock(*system.modelMutex);
+        // Scene callbacks can use the published time and flows before the next snapshot.
+        if (tick != Tick::Idle || lastPublishFrame == VRGlobals::CURRENT_FRAME || system.timeScale < 1e-5) return;
+        system.prepareWorkState();
+        system.workMeshChanged = false;
+        revision = system.modelRevision;
+        tick = Tick::Ready;
     }
 };
 #else
@@ -1244,7 +1267,17 @@ void VRPipeSystem::setNodePose(int nID, PosePtr p) {
     VRLock lock(*modelMutex);
     auto& graph = mainState.graph;
     if (!p || !graph->hasNode(nID) || graph->getNode(nID).p == *p) return;
-    ++modelRevision;
+    const auto frame = VRGlobals::CURRENT_FRAME;
+#ifndef WASM
+    if (doThread && simulationThread && simulationThread->tick != SimulationThread::Tick::Idle) {
+        simulationThread->poseEdits.push_back({nID, p->copy(), frame});
+    }
+#endif
+    applyNodePose(nID, p, frame);
+}
+
+void VRPipeSystem::applyNodePose(int nID, PosePtr p, int frame) {
+    auto& graph = mainState.graph;
     auto& segments = mainState.segments;
     auto& materials = mainState.materials;
 
@@ -1262,7 +1295,7 @@ void VRPipeSystem::setNodePose(int nID, PosePtr p) {
         e1->updateGeometry(graph);
         e2->updateGeometry(graph);
 
-        if (pipe->createdFrame == VRGlobals::CURRENT_FRAME) return; // ignore fluid movement during setup
+        if (pipe->createdFrame == frame) return; // ignore fluid movement during setup
 
 
         if (dV >= 0) { // volume grows
@@ -1420,6 +1453,20 @@ void VRPipeSystem::setDoVisual(bool b, float s) {
 
 void VRPipeSystem::setTimeScale(double s) { timeScale = s; } // atomic
 double VRPipeSystem::getSimulationTime() { return simTime; } // atomic
+
+void VRPipeSystem::queueEdit(VRUpdateCbPtr edit) {
+    if (!edit) return;
+#ifndef WASM
+    {
+        VRLock lock(*modelMutex);
+        if (doThread && simulationThread) {
+            simulationThread->pendingEdits.push_back(edit);
+            return;
+        }
+    }
+#endif
+    (*edit)();
+}
 
 void VRPipeSystem::setVisuals(vector<string> ls) {
     VRLock lock(*modelMutex);
@@ -5270,7 +5317,10 @@ void VRPipeSystem::update() {
             simulationThread = make_unique<SimulationThread>(*this);
         }
 
-        auto notifications = simulationThread->syncFrame();
+        vector<VRUpdateCbPtr> edits;
+        auto notifications = simulationThread->syncFrame(edits);
+        for (const auto& edit : edits) (*edit)();
+        simulationThread->submit();
         if (startWorker) simulationThread->start();
         updateVisual();
         for (const auto& notification : notifications) (*notification.first)(notification.second);

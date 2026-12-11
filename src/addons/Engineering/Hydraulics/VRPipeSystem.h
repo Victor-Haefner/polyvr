@@ -249,6 +249,7 @@ class VRPipeSystem : public VRTransform {
 
         void prepareWorkState();
         void publishWorkState();
+        void applyNodePose(int nID, PosePtr p, int frame);
 
         void initOntology();
 
@@ -318,6 +319,7 @@ class VRPipeSystem : public VRTransform {
 		void setVisuals(vector<string> layers);
 		void setTimeScale(double s);
 		double getSimulationTime();
+        void queueEdit(VRUpdateCbPtr edit);
 
 		void update();
 		void updateVisual();
