@@ -111,7 +111,7 @@ VRPropertyPtr VRConcept::getProperty(string name, bool warn) {
 vector<VRPropertyPtr> VRConcept::getProperties(string type) {
     vector<VRPropertyPtr> res;
     for (auto p : getProperties()) {
-        if (p->type == type) res.push_back(p);
+        if (p->getType() == type) res.push_back(p);
     }
 
     if (res.size() == 0) cout << "VRConcept::getProperties Warning: no properties of type " << type << " found of concept " << this->name <<  "!" << endl;

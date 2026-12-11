@@ -69,7 +69,7 @@ struct VREntity : public std::enable_shared_from_this<VREntity>, public VROntoID
 
     template<class T> T getValue(const string& prop, T t, int i = 0) {
         auto P = get(prop, i);
-        if (P) toValue(P->value, t);
+        if (P) toValue(P->getValue(), t);
         else set(prop, ::toString(t));
         return t;
     }
@@ -82,7 +82,7 @@ struct VREntity : public std::enable_shared_from_this<VREntity>, public VROntoID
         if (i < 0) i += count;
         if (i >= 0 && i < count) {
             const auto& value = std::next(values.begin(), i)->second;
-            if (value) toValue(value->value, fallback);
+            if (value) toValue(value->getValue(), fallback);
         }
         return fallback;
     }
@@ -91,7 +91,7 @@ struct VREntity : public std::enable_shared_from_this<VREntity>, public VROntoID
         vector<T> v;
         for (auto p : getAll(prop)) {
             T t;
-            toValue(p->value, t);
+            toValue(p->getValue(), t);
             v.push_back(t);
         }
         return v;

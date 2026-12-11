@@ -156,7 +156,7 @@ void VRRoadNetwork::updateAsphaltTexture() {
 	for (auto road : o->getEntities("Way")) {
         auto id = road->get("ID");
 		if (!id) continue;
-		int rID = toInt( id->value );
+		int rID = toInt( id->getValue() );
 
 		auto markings = road->getAllEntities("markings");
 		auto tracks = road->getAllEntities("tracks");
@@ -167,16 +167,16 @@ void VRRoadNetwork::updateAsphaltTexture() {
             string c = marking->getValue<string>("color", "white");
             int colorID = 1;
             if (c == "yellow") colorID = 2;
-            float width = w ? toFloat( w->value ) : 0;
-            float dashL = dL ? toFloat( dL->value ) : 0;
+            float width = w ? toFloat( w->getValue() ) : 0;
+            float dashL = dL ? toFloat( dL->getValue() ) : 0;
             asphalt->addMarking(rID, toPath(marking, 4), width, dashL, 0, colorID);
 		}
 
 		for (auto track : tracks) {
             auto w = track->get("width");
             auto dL = track->get("dashLength");
-            float width = w ? toFloat( w->value ) : 0;
-            float dashL = dL ? toFloat( dL->value ) : 0;
+            float width = w ? toFloat( w->getValue() ) : 0;
+            float dashL = dL ? toFloat( dL->getValue() ) : 0;
             asphalt->addTrack(rID, toPath(track, 4), width, dashL, trackWidth*0.5);
 		}
 
@@ -284,15 +284,15 @@ void VRRoadNetwork::computeLanePaths( VREntityPtr road ) {
     vector<vector<int>> lanesD2;
 
 	float roadWidth = 0;
-	for (auto lane : lanes) roadWidth += toFloat( lane->get("width")->value );
+	for (auto lane : lanes) roadWidth += toFloat( lane->get("width")->getValue() );
 
 	float widthSum = -roadWidth*0.5;
 	for (unsigned int li=0; li<lanes.size(); li++) {
         auto lane = lanes[li];
-		float width = toFloat( lane->get("width")->value );
+		float width = toFloat( lane->get("width")->getValue() );
 
 		lane->clear("path");
-		int direction = lane->get("direction") ? toInt( lane->get("direction")->value ) : 1;
+		int direction = lane->get("direction") ? toInt( lane->get("direction")->getValue() ) : 1;
 
         vector<VREntityPtr> nodes;
         vector<Vec3d> norms;
@@ -557,7 +557,7 @@ void VRRoadNetwork::computeSigns() {
                 auto road = roadsByEntity[roadEnt];// get vrroad from roadent
                 auto pose = road->getRightEdge(pos);
                 auto d = pose->dir(); d[1] = 0; d.normalize();
-                if (laneEnt->get("direction")->value == "-1" || input == "CN:Prohibitory:5") { pose = road->getLeftEdge(pos); d=-d; }
+                if (laneEnt->get("direction")->getValue() == "-1" || input == "CN:Prohibitory:5") { pose = road->getLeftEdge(pos); d=-d; }
                 if (input == "CN:Indicative:7") { pose = road->getSplit(pos); pose->setPos(pose->pos() - Vec3d(0,1.5,0)); }
 
                 pose->setDir(d);
@@ -583,7 +583,7 @@ void VRRoadNetwork::computeSigns() {
             auto road = roadsByEntity[roadEnt];// get vrroad from roadent
             auto pose = road->getRightEdge(pos);
             auto d = pose->dir(); d[1] = 0; d.normalize();
-            if (laneEnt->get("direction")->value == "-1") { pose = road->getLeftEdge(pos); d=-d; }
+            if (laneEnt->get("direction")->getValue() == "-1") { pose = road->getLeftEdge(pos); d=-d; }
             pose->setDir(-d); // sign looks against road direction
             pose->setUp(Vec3d(0,1,0));
             sign->setPose(pose);
@@ -614,7 +614,7 @@ void VRRoadNetwork::computeArrows() {
 
     auto w = world.lock();
     for (auto arrow : w->getOntology()->getEntities("Arrow")) {
-        float t = toFloat( arrow->get("position")->value );
+        float t = toFloat( arrow->get("position")->getValue() );
         auto lane = arrow->getEntity("lane");
         if (!lane || !lane->getEntity("path")) continue;
         auto lpath = toPath( lane->getEntity("path"), 16 );
@@ -636,7 +636,7 @@ void VRRoadNetwork::computeArrows() {
         auto pose = lpath->getPose(t);
         auto dir = pose->dir();
         if ( arrow->get("offset") ) {
-            float offset = toFloat(arrow->get("offset")->value);
+            float offset = toFloat(arrow->get("offset")->getValue());
             pose->setPos(pose->pos() + dir*offset);
         }
         createArrow(drs, N, *pose, arrow->getValue<int>("type", 0));
@@ -901,7 +901,7 @@ vector<VRPolygonPtr> VRRoadNetwork::computeGreenBelts() {
     for (auto belt : w->getOntology()->getEntities("GreenBelt")) {
         VRPolygonPtr area = VRPolygon::create();
         for (auto pathEnt : belt->getAllEntities("path")) {
-            float width = toFloat( belt->get("width")->value ) * 0.3;
+            float width = toFloat( belt->get("width")->getValue() ) * 0.3;
             vector<Vec3d> rightPoints;
             for (auto& point : toPath(pathEnt, 16)->getPoses()) {
                 Vec3d p = point->pos();

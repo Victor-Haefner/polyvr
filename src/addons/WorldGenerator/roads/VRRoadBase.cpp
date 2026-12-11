@@ -49,7 +49,7 @@ PathPtr VRRoadBase::toPath( VREntityPtr pathEntity, int resolution ) {
 }
 
 void VRRoadBase::setupTexCoords( VRGeometryPtr geo, VREntityPtr way ) {
-	int rID = toInt( way->get("ID")->value );
+	int rID = toInt( way->get("ID")->getValue() );
 	GeoVec2fPropertyMTRecPtr tcs = GeoVec2fProperty::create();
 	for (int i=0; i<geo->size(); i++) tcs->addValue(Vec2d(rID, 0));
 	geo->setPositionalTexCoords2D(1.0, 0, Vec2i(0,2)); // positional tex coords

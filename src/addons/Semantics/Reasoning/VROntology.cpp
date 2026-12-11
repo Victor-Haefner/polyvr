@@ -223,11 +223,7 @@ VROntologyPtr VROntology::createSimulationSnapshot() const {
 
     auto cloneProperty = [](const VRPropertyPtr& source) {
         if (!source) return VRPropertyPtr();
-        auto property = VRProperty::create(source->getName(), source->type);
-        property->ID = source->ID;
-        property->value = source->value;
-        property->parents = source->parents;
-        return property;
+        return source->clone();
     };
 
     map<const VRConcept*, VRConceptPtr> clonedConcepts;

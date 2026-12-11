@@ -330,11 +330,11 @@ void VRProcess::update() {
     string q_subjects = "q(x):Subject(x);ModelLayer("+layer->getName()+");has("+layer->getName()+",x)";
     for ( auto subject : query(q_subjects) ) {
         string label;
-        if (auto l = subject->get("hasModelComponentLabel") ) label = l->value;
+        if (auto l = subject->get("hasModelComponentLabel") ) label = l->getValue();
         //if subject->get("InterfaceSubject")...
         //add Multisubject
         int nID = addSubject(label, subject)->ID;
-        if (auto ID = subject->get("hasModelComponentID") ) nodes[ID->value] = nID;
+        if (auto ID = subject->get("hasModelComponentID") ) nodes[ID->getValue()] = nID;
         //cout << " VRProcess::update subject: " << label << endl;
     }
 
@@ -346,9 +346,9 @@ void VRProcess::update() {
     for ( auto message : query(q_messages) ) {
         string sender;
         string receiver;
-        if (auto s = message->get("hasSender") ) sender = s->value;
+        if (auto s = message->get("hasSender") ) sender = s->getValue();
         else cout << "Warning! in VRProcess::update, no sender for message '" << message->getName() << "'" << endl;
-        if (auto r = message->get("hasReceiver") ) receiver = r->value;
+        if (auto r = message->get("hasReceiver") ) receiver = r->getValue();
         else cout << "Warning! in VRProcess::update, no receiver for message '" << message->getName() << "'" << endl;
         if (sender != "" && receiver != "") messages[sender][receiver].push_back(message);
     }
@@ -361,7 +361,7 @@ void VRProcess::update() {
                 string q_message = "q(x):MessageSpecification(x);MessageExchange("+message->getName()+");is(x,"+message->getName()+".hasMessageType)";
                 auto msgs = query(q_message);
                 if (msgs.size())
-                    if (auto l = msgs[0]->get("hasModelComponentLabel") ) label += "\n - " + l->value;
+                    if (auto l = msgs[0]->get("hasModelComponentLabel") ) label += "\n - " + l->getValue();
                 res.push_back(msgs[0]);
             }
             auto messageNode = addMessage(label, nodes[sender.first], nodes[receiver.first]);
@@ -374,7 +374,7 @@ void VRProcess::update() {
                 auto msgs = query(q_message);
                 if (msgs.size()) {
                     if (auto l = msgs[0]->get("hasModelComponentLabel") ) {
-                        auto messageNode = addMessage(l->value, nodes[sender.first], nodes[receiver.first], 0, msgs[0]);
+                        auto messageNode = addMessage(l->getValue(), nodes[sender.first], nodes[receiver.first], 0, msgs[0]);
                         messageEntityToNode[msgs[0]] = messageNode;
                     }
                 }
@@ -396,15 +396,15 @@ void VRProcess::update() {
         if (subjects.size() == 0) continue;
         auto subject = subjects[0];
         auto ID = subject->get("hasModelComponentID");
-        int sID = nodes[ID->value];
+        int sID = nodes[ID->getValue()];
         behaviorDiagrams[sID] = behaviorDiagram;
 
         string q_States = "q(x):State(x);SubjectBehavior("+behavior->getName()+");has("+behavior->getName()+",x)"; //State
         for (auto state : query(q_States)) {
             string label;
-            if (auto l = state->get("hasModelComponentLabel") ) label = l->value;
+            if (auto l = state->get("hasModelComponentLabel") ) label = l->getValue();
             int nID = addState(label, sID, state)->ID;
-            if (auto ID = state->get("hasModelComponentID") ) nodes[ID->value] = nID;
+            if (auto ID = state->get("hasModelComponentID") ) nodes[ID->getValue()] = nID;
         }
 
         map<string, map<string, vector<VREntityPtr>> > transitions;
@@ -412,28 +412,28 @@ void VRProcess::update() {
         for (auto transition : query(q_Transitions)) {
             string source;
             string target;
-            if (auto s = transition->get("hasSourceState") ) source = s->value;
-            if (auto r = transition->get("hasTargetState") ) target = r->value;
+            if (auto s = transition->get("hasSourceState") ) source = s->getValue();
+            if (auto r = transition->get("hasTargetState") ) target = r->getValue();
             transitions[source][target].push_back(transition);
 
             if (auto transitionCondition = transition->get("hasTransitionCondition") ) {
-                auto transitionConditionEntity = ontology->getEntity(transitionCondition->value);
+                auto transitionConditionEntity = ontology->getEntity(transitionCondition->getValue());
                 if (transitionConditionEntity->is_a("ReceiveTransitionCondition") ) transitionToCondition[transition] = RECEIVE_CONDITION;
                 else if (transitionConditionEntity->is_a("SendTransitionCondition") ) transitionToCondition[transition] = SEND_CONDITION;
 
                 /* old standard pass
                 if (auto messageConnector = transition->get("refersTo")) {
-                    if (auto connector = ontology->getEntity(messageConnector->value)) {
+                    if (auto connector = ontology->getEntity(messageConnector->getValue())) {
                         if (auto m = connector->get("hasMessageType")){
-                            if (auto messageEntity = ontology->getEntity(m->value)) transitionsToMessages[transition] = messageEntity;
+                            if (auto messageEntity = ontology->getEntity(m->getValue())) transitionsToMessages[transition] = messageEntity;
                         }
                     }
                 }
                 */
                 if (auto messageConnector = transitionConditionEntity->get("requiresPerformedMessageExchange")){
-                    if (auto connector = ontology->getEntity(messageConnector->value)) {
+                    if (auto connector = ontology->getEntity(messageConnector->getValue())) {
                         if (auto m = connector->get("hasMessageType")) {
-                            if (auto messageEntity = ontology->getEntity(m->value)) transitionsToMessages[transition] = messageEntity;
+                            if (auto messageEntity = ontology->getEntity(m->getValue())) transitionsToMessages[transition] = messageEntity;
                         }
                     }
                 }
@@ -443,7 +443,7 @@ void VRProcess::update() {
         for ( auto source : transitions ) {
             for (auto target : source.second) {
                 for (auto transitionEntity : target.second) {
-                    string msg = transitionEntity->get("hasModelComponentLabel")->value;
+                    string msg = transitionEntity->get("hasModelComponentLabel")->getValue();
                     auto transitionNode = addTransition(msg, sID, nodes[source.first], nodes[target.first], behaviorDiagram);
 
                     if (transitionToCondition.count(transitionEntity)) {

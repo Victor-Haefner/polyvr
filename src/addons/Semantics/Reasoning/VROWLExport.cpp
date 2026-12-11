@@ -54,7 +54,7 @@ void VROWLExport::write(VROntologyPtr o, string path) {
             string ptag = "owl:ObjectProperty";
             string pns = ontology_ns;
 
-            if (isDataProperty(prop.second->type)) {
+            if (isDataProperty(prop.second->getType())) {
                 ptag = "owl:DataProperty";
                 pns = dp_ns;
             }
@@ -62,7 +62,7 @@ void VROWLExport::write(VROntologyPtr o, string path) {
             auto a = root->addChild(ptag);
             a->setAttribute("rdf:about", ontology_ns + prop.first);
             auto r = a->addChild("rdfs:range");
-            r->setAttribute("rdf:resource", pns + prop.second->type);
+            r->setAttribute("rdf:resource", pns + prop.second->getType());
             propertyNodes[prop.first] = a;
         }
     };
@@ -97,7 +97,7 @@ void VROWLExport::write(VROntologyPtr o, string path) {
             t->setAttribute("rdf:resource", ontology_ns + entity.second->getConcept()->getName());
             for (auto prop : entity.second->getAll()) {
                 auto p = e->addChild(prop->getName());
-                if (isDataProperty(prop->type)) {
+                if (isDataProperty(prop->getType())) {
                     p->setText(prop->getValue());
                     p->setAttribute("rdf:datatype", dp_ns + prop->getType());
                 } else {

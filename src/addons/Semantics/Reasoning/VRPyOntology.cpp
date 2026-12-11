@@ -54,14 +54,14 @@ template<> PyObject* VRPyTypeCaster::cast(const VRPropertyValue& v) {
     VRPropertyPtr p = v.p;
     VROntologyPtr o = v.o;
     if (!p) Py_RETURN_NONE;
-    if (p->value == "") Py_RETURN_NONE;
-    if (p->type == "int") return PyLong_FromLong( toInt(p->value) );
-    if (p->type == "float") return PyFloat_FromDouble( toFloat(p->value) );
-    if (p->type == "string") return PyUnicode_FromString( p->value.c_str() );
+    if (p->getValue() == "") Py_RETURN_NONE;
+    if (p->getType() == "int") return PyLong_FromLong( toInt(p->getValue()) );
+    if (p->getType() == "float") return PyFloat_FromDouble( toFloat(p->getValue()) );
+    if (p->getType() == "string") return PyUnicode_FromString( p->getValue().c_str() );
     if (o) {
-        if (auto e = o->getEntity(p->value)) return VRPyEntity::fromSharedPtr(e);
+        if (auto e = o->getEntity(p->getValue())) return VRPyEntity::fromSharedPtr(e);
     }
-    return PyUnicode_FromString( p->value.c_str() );
+    return PyUnicode_FromString( p->getValue().c_str() );
 };
 
 PyMethodDef VRPyEntity::methods[] = {

@@ -671,12 +671,12 @@ void VRPipeSystem::publishWorkState() {
             for (const auto& item : property.second) {
                 auto& target = entity->properties[property.first][item.first];
                 if (!target) target = item.second->copy();
-                auto value = item.second->value;
+                auto value = item.second->getValue();
                 if (property.first == "particles") {
                     auto name = renamedParticles.find(value);
                     if (name != renamedParticles.end()) value = name->second;
                 }
-                target->value = value;
+                target->setValue(value);
             }
         }
     }
@@ -3849,7 +3849,6 @@ void VRPipeSystem::solveNodeHeads(double dt) {
         }
 
         if (entity->is_a("Pump")) {
-            cout << " handle pump" << endl;
             if (ends.size() == 2) {
                 auto e1 = ends[0]; // suction
                 auto e2 = ends[1]; // discharge
@@ -3873,7 +3872,6 @@ void VRPipeSystem::solveNodeHeads(double dt) {
                 double rampTime = entity->getValue("rampTime", 0.5);
                 bool   isOpen   = entity->getValue("isOpen", false);
 
-                cout << "  c " << control << " s " << state << endl;
                 double alpha = clamp(dt / max(rampTime, 1e-9), 0.0, 1.0);
                 state += ((control > state) - (control < state)) * alpha;
                 state = clamp(state, 0.0, 1.0);

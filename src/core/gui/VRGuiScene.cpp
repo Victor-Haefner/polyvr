@@ -308,7 +308,7 @@ void VRGuiScene::setEntity(VREntityPtr e) {
     vector<string> propValues;
     for (auto& pvec : e->properties) {
         string val;
-        for (auto& p : pvec.second) val += " " + p.second->value + " (" + p.second->type + ")";
+        for (auto& p : pvec.second) val += " " + p.second->getValue() + " (" + p.second->getType() + ")";
         propNames.push_back(pvec.first);
         propValues.push_back(val);
     }

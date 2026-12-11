@@ -88,10 +88,8 @@ void VROWLImport::clear() {
     labels.clear();
     onto.reset();
 
-    annproperties["label"] = VRProperty::create("label");
-    annproperties["comment"] = VRProperty::create("comment");
-    annproperties["label"]->type = "aprop";
-    annproperties["comment"]->type = "aprop";
+    annproperties["label"] = VRProperty::create("label", "aprop");
+    annproperties["comment"] = VRProperty::create("comment", "aprop");
 }
 
 string VROWLImport::whereIs(string s) {
@@ -317,7 +315,7 @@ bool VROWLImport::ProcessSubject(RDFStatement& statement, vector<RDFStatement>& 
                 if (auto cs = getConcept(subject)) { co->append(cs); return 0; }
         }
 
-        if (annproperties.count(predicate) && annproperties[predicate]->type == "aprop") { // concept(subject) has an annotation(predicate) with value(object)
+        if (annproperties.count(predicate) && annproperties[predicate]->getType() == "aprop") { // concept(subject) has an annotation(predicate) with value(object)
             auto p = annproperties[predicate]->copy(); // copy annotations
             p->setValue( object );
             getConcept(subject)->addAnnotation(p);
@@ -333,7 +331,7 @@ bool VROWLImport::ProcessSubject(RDFStatement& statement, vector<RDFStatement>& 
         if (predicate == "type") // Entity(subject) is of type concept(object)
             if (auto c = getConcept(object)) { entities[subject]->addConcept( c ); return 0; }
 
-        if (annproperties.count(predicate) && annproperties[predicate]->type == "aprop") { // entity(subject) has an annotation(predicate) with value(object)
+        if (annproperties.count(predicate) && annproperties[predicate]->getType() == "aprop") { // entity(subject) has an annotation(predicate) with value(object)
             if (entities[subject]->getProperty(predicate, false)) {
                 entities[subject]->set(predicate, object); return 0;
             }
@@ -344,7 +342,7 @@ bool VROWLImport::ProcessSubject(RDFStatement& statement, vector<RDFStatement>& 
             if (!p) {
                 auto prop = getProperty(pName);
                 if (prop) {
-                    for (string parent : prop->parents) if (VRPropertyPtr p2 = getEntityProperty(parent)) return p2;
+                    for (string parent : prop->getParents()) if (VRPropertyPtr p2 = getEntityProperty(parent)) return p2;
                 }
             }
             return p;
@@ -364,23 +362,23 @@ bool VROWLImport::ProcessSubject(RDFStatement& statement, vector<RDFStatement>& 
             objproperties[subject]->setType(object); return 0;
         }
         if (predicate == "domain") if (auto c = getConcept(object)) { c->addProperty( objproperties[subject] ); return 0; }
-        if (predicate == "subPropertyOf") { objproperties[subject]->parents.push_back(object); return 0; }
+        if (predicate == "subPropertyOf") { objproperties[subject]->addParent(object); return 0; }
     }
 
     if (type == "dprop" && datproperties.count(subject)) {
         if (predicate == "range") { datproperties[subject]->setType(object); return 0; }
         if (predicate == "domain") if (auto c = getConcept(object)) { c->addProperty( datproperties[subject] ); return 0; }
-        if (predicate == "subPropertyOf") { datproperties[subject]->parents.push_back(object); return 0; }
+        if (predicate == "subPropertyOf") { datproperties[subject]->addParent(object); return 0; }
     }
 
     if (type == "aprop" && annproperties.count(subject)) {
         if (predicate == "range") { annproperties[subject]->setType(object); return 0; }
         if (predicate == "domain") if (auto c = getConcept(object)) { c->addAnnotation( annproperties[subject] ); return 0; }
-        if (predicate == "subPropertyOf") { annproperties[subject]->parents.push_back(object); return 0; }
+        if (predicate == "subPropertyOf") { annproperties[subject]->addParent(object); return 0; }
     }
 
     // local properties
-    if (annproperties.count(predicate) && annproperties[predicate]->type == "aprop") { // concept(subject) or entity(subject) or property(subject) have an annotation(predicate) with value(object)
+    if (annproperties.count(predicate) && annproperties[predicate]->getType() == "aprop") { // concept(subject) or entity(subject) or property(subject) have an annotation(predicate) with value(object)
         if (auto p = getProperty(subject)) {
             return 0; // TODO
         }

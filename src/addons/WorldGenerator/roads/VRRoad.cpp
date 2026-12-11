@@ -25,7 +25,7 @@ VRRoadPtr VRRoad::create() {
 
 float VRRoad::getWidth() {
     float width = 0;
-    for (auto lane : entity->getAllEntities("lanes")) width += toFloat( lane->get("width")->value );
+    for (auto lane : entity->getAllEntities("lanes")) width += toFloat( lane->get("width")->getValue() );
     return width;
 }
 
@@ -47,7 +47,7 @@ VREntityPtr VRRoad::getNodeEntry( VREntityPtr node ) {
 
 bool VRRoad::hasMarkings() {
     string type = "road";
-    if (auto t = getEntity()->get("type")) type = t->value;
+    if (auto t = getEntity()->get("type")) type = t->getValue();
     return (type != "unclassified" && type != "service" && type != "footway");
 }
 
@@ -110,7 +110,7 @@ VRRoad::edgePoint& VRRoad::getEdgePoint( VREntityPtr node ) {
     if (edgePoints.count(node) == 0) {
         float width = getWidth();
         VREntityPtr rEntry = getNodeEntry( node );
-        Vec3d norm = rEntry->getVec3("direction") * toInt(rEntry->get("sign")->value);
+        Vec3d norm = rEntry->getVec3("direction") * toInt(rEntry->get("sign")->getValue());
         Vec3d x = Vec3d(0,1,0).cross(norm);
         x.normalize();
         Vec3d pNode = node->getVec3("position");
@@ -288,7 +288,7 @@ void VRRoad::computeMarkings() {
         float widthSum = -roadWidth*0.5 - offsetter;
         for (int li=0; li<Nlanes; li++) {
             auto lane = lanes[li];
-            float width = toFloat( lane->get("width")->value );
+            float width = toFloat( lane->get("width")->getValue() );
             float k = widthSum;
             if (li == 0) k += mw*0.5;
             else if (lanes[li-1]->is_a("ParkingLane")) {
@@ -322,7 +322,7 @@ void VRRoad::computeMarkings() {
             if (!lane->is_a("Lane")) { lastDir = 0; continue; }
 
             // dotted lines between parallel lanes
-            int direction = toInt( lane->get("direction")->value );
+            int direction = toInt( lane->get("direction")->getValue() );
             if (li != 0 && lastDir*direction > 0) {
                 mL->set("style", "dashed");
                 mL->set("dashLength", "2");

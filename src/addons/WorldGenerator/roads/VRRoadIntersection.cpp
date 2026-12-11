@@ -53,11 +53,11 @@ void VRRoadIntersection::computeLanes(GraphPtr graph) {
         for (auto roadFront : roadFronts) {
             auto road = roadFront->road;
             VREntityPtr roadEntry = road->getNodeEntry(node);
-            int reSign = toInt( roadEntry->get("sign")->value );
+            int reSign = toInt( roadEntry->get("sign")->getValue() );
             roadFront->dir = reSign;
             for (VREntityPtr lane : road->getEntity()->getAllEntities("lanes")) {
                 if (!lane->is_a("Lane")) continue;
-                int direction = toInt( lane->get("direction")->value );
+                int direction = toInt( lane->get("direction")->getValue() );
                 if (direction*reSign == 1) roadFront->inLanes.push_back(lane);
                 if (direction*reSign == -1) roadFront->outLanes.push_back(lane);
             }
@@ -122,8 +122,8 @@ void VRRoadIntersection::computeLanes(GraphPtr graph) {
         ///CROSSING
             string type1 = "road";
             string type2 = "road";
-            if (auto t1 = road1->getEntity()->get("type")) type1 = t1->value;
-            if (auto t2 = road2->getEntity()->get("type")) type2 = t2->value;
+            if (auto t1 = road1->getEntity()->get("type")) type1 = t1->getValue();
+            if (auto t2 = road2->getEntity()->get("type")) type2 = t2->getValue();
             if (type1 != type2) return false;
             if (Nout == Nin && i == j) return true;
 	        if (Nout > Nin && reSignIn<0 && i == j) return true;
@@ -475,7 +475,7 @@ void VRRoadIntersection::computeLanes(GraphPtr graph) {
                 if ((oldPos-thisPos).length() > 30) return false;
                 for (auto is : nRoad->getIntersections()) {
                     if (is != lastIntersec) {
-                        auto type = is->getEntity()->get("type")->value;
+                        auto type = is->getEntity()->get("type")->getValue();
                         Vec3d newPos = is->entity->getEntity("node")->getVec3("position");
                         //cout << type << endl;
                         if (type == "crossing" && (newPos-thisPos).length() < 30) { firstIntersec->crossingRoads[firstRoad->getEntity()]=is->entity->getEntity("node")->getVec3("position"); return true; }
@@ -492,7 +492,7 @@ void VRRoadIntersection::computeLanes(GraphPtr graph) {
             for (auto road : getRoads()) {
                 //bool checked = false;
                 string type = "road";
-                if (auto t = road->getEntity()->get("type")) type = t->value;
+                if (auto t = road->getEntity()->get("type")) type = t->getValue();
                 if (type == "footway") continue;
                 /*checked =*/ recSearch(road,road,isecPtr,isecPtr);
 
@@ -1168,7 +1168,7 @@ void VRRoadIntersection::computeTrafficLights() {
     - place traffic signal geometries
 
     */
-    auto type = entity->get("type")->value;
+    auto type = entity->get("type")->getValue();
     auto node1 = entity->getEntity("node");
     if (type != "intersection") return;
     //if (type == "crossing") return;
@@ -1475,7 +1475,7 @@ void VRRoadIntersection::computeLayout(GraphPtr graph) {
             int pedestrians = 0;
             for (auto roadFront : roadFronts) {
                 string type = "road";
-                if (auto t = roadFront->road->getEntity()->get("type")) type = t->value;
+                if (auto t = roadFront->road->getEntity()->get("type")) type = t->getValue();
                 if (type == "footway") pedestrians++;
             }
             if (pedestrians == 2) {type = CROSSING;}
@@ -1566,7 +1566,7 @@ void VRRoadIntersection::computeLayout(GraphPtr graph) {
             auto road1 = roadFronts[i]->road;
             auto rEntry1 = road1->getNodeEntry(node);
             if (!rEntry1) continue;
-            int s1 = toInt(rEntry1->get("sign")->value);
+            int s1 = toInt(rEntry1->get("sign")->getValue());
             Vec3d norm1 = rEntry1->getVec3("direction");
             auto& data1 = road1->getEdgePoint( node );
             VREntityPtr node1 = data1.entry->getEntity("node");
@@ -1576,7 +1576,7 @@ void VRRoadIntersection::computeLayout(GraphPtr graph) {
                     auto road2 = roadFronts[j]->road;
                     auto rEntry2 = road2->getNodeEntry(node);
                     if (!rEntry2) continue;
-                    int s2 = toInt(rEntry2->get("sign")->value);
+                    int s2 = toInt(rEntry2->get("sign")->getValue());
                     if (s2 != -1) continue;
                     Vec3d norm2 = rEntry2->getVec3("direction");
                     auto& data2 = road2->getEdgePoint( node );
@@ -1631,7 +1631,7 @@ void VRRoadIntersection::computeLayout(GraphPtr graph) {
             for (auto rf : roadFronts) {
                 auto road = rf->road;
                 string type = "road";
-                if (auto t = road->getEntity()->get("type")) type = t->value;
+                if (auto t = road->getEntity()->get("type")) type = t->getValue();
                 if (type == "footway") { road->setVisible(0); }
                 //if (type == "footway") { road->setVisible(0); }
             }

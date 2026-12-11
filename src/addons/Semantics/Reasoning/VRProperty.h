@@ -10,24 +10,30 @@
 using namespace std;
 OSG_BEGIN_NAMESPACE;
 
-struct VRProperty : public VROntoID, public VRName {
-    string type;
-    string value;
-    vector<string> parents;
-    VRMessageCbPtr onChangeCb;
+class VRProperty : public VROntoID, public VRName {
+    private:
+        string type;
+        string value;
+        vector<string> parents;
+        VRMessageCbPtr onChangeCb;
 
-    VRProperty(string name, string type = "");
-    static VRPropertyPtr create(string name = "none", string type = "");
-    VRPropertyPtr copy();
+    public:
+        VRProperty(string name, string type = "");
+        static VRPropertyPtr create(string name = "none", string type = "");
+        VRPropertyPtr copy();
+        VRPropertyPtr clone();
 
-    void setType(string type);
-    void setValue(string value);
-    string getType();
-    string getValue();
+        void setType(string type);
+        void setValue(string value);
+        void setParents(const vector<string>& value);
+        void addParent(string parent);
+        string getType();
+        string getValue();
+        vector<string> getParents();
 
-    void onChange(VRMessageCbPtr cb);
+        void onChange(VRMessageCbPtr cb);
 
-    string toString();
+        string toString();
 };
 
 OSG_END_NAMESPACE;

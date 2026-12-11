@@ -136,7 +136,7 @@ void VREntity::setVector(string name, vector<string> v, string type, int pos) {
     if (auto o = ontology.lock()) {
         if (!properties.count(name)) { addVector(name, v, type); return; }
         if (!get(name)) { WARN("Warning (setVector): Entity " + this->name + " has no property " + name); return; }
-        auto v_name = properties[name][pos]->value;
+        auto v_name = properties[name][pos]->getValue();
         auto vec = o->getEntity(v_name);
         if (!vec) { WARN("Warning (setVector): Entity " + this->name + " has no vector entity " + v_name); return; }
         int N = v.size();
@@ -169,7 +169,7 @@ vector<VRPropertyPtr> VREntity::getVector(const string& prop, int i) { // TODO
     auto vp = get(prop, i);
     if (!vp) return res;
     if (auto o = ontology.lock()) {
-        auto ve = o->getEntity( vp->value ); // vector entity
+        auto ve = o->getEntity( vp->getValue() ); // vector entity
         if (ve) {
             if (auto p = ve->get("x")) res.push_back( p );
             if (auto p = ve->get("y")) res.push_back( p );
@@ -230,13 +230,13 @@ vector< vector<VRPropertyValue> > VREntity::getAllStringVector(string prop) {
 VREntityPtr VREntity::getEntity(const string& prop, int i) {
     auto p = get(prop, i);
     if (!p) return 0;
-    return ontology.lock()->getEntity( p->value );
+    return ontology.lock()->getEntity( p->getValue() );
 }
 
 vector<VREntityPtr> VREntity::getAllEntities(const string& prop) {
     vector<VREntityPtr> res;
     for (auto p : getAll(prop)) {
-        auto e = ontology.lock()->getEntity( p->value );
+        auto e = ontology.lock()->getEntity( p->getValue() );
         if (e) res.push_back( e );
     }
     return res;
@@ -246,7 +246,7 @@ Vec3d VREntity::getVec3(const string& prop, int i) {
     Vec3d res;
     auto vec = getVector(prop, i);
     int N = vec.size(); N = min(N,3);
-    for (int i=0; i<N; i++) res[i] = toFloat( vec[i]->value );
+    for (int i=0; i<N; i++) res[i] = toFloat( vec[i]->getValue() );
     return res;
 }
 
@@ -256,7 +256,7 @@ vector< Vec3d > VREntity::getAllVec3(const string& prop) { // TODO
 }
 
 string VREntity::asVectorString() {
-    return "[" + get("x")->value +","+ get("y")->value +","+ get("z")->value+"]";
+    return "[" + get("x")->getValue() +","+ get("y")->getValue() +","+ get("z")->getValue()+"]";
 }
 
 VREntityPtr VREntity::copy() {
@@ -279,7 +279,7 @@ string VREntity::toString() {
     data += " with properties:";
     for (auto p : properties) {
         for (auto sp : p.second) {
-            data += " "+sp.second->getName()+"("+sp.second->type+")="+sp.second->value;
+            data += " "+sp.second->getName()+"("+sp.second->getType()+")="+sp.second->getValue();
         }
     }
     return data;
@@ -305,8 +305,8 @@ void VREntity::save(XMLElementPtr e, int p) {
         auto e2 = eP->addChild(p.first);
         for (auto sp : p.second) {
             auto e3 = e2->addChild(sp.second->getName());
-            e3->setAttribute("value", sp.second->value);
-            e3->setAttribute("type", sp.second->type);
+            e3->setAttribute("value", sp.second->getValue());
+            e3->setAttribute("type", sp.second->getType());
         }
     }
 }

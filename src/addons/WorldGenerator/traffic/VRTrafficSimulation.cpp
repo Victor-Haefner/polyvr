@@ -262,7 +262,7 @@ void VRTrafficSimulation::setRoadNetwork(VRRoadNetworkPtr rds) {
         roads[eID].length = (p2-p1).length();
         roads[eID].rID = eID;
         roads[eID].lane = roadNetwork->getLane(eID);
-        roads[eID].width = toFloat( roadNetwork->getLane(eID)->get("width")->value );
+        roads[eID].width = toFloat( roadNetwork->getLane(eID)->get("width")->getValue() );
         //roads[eID].road = roadNetwork->getRoad(roads[eID].lane);
 
         //cout << eID <<" "<< roads[eID].lane->getName() << endl;
@@ -457,7 +457,7 @@ void VRTrafficSimulation::trafficSimThread(VRThreadWeakPtr tw) {
         auto isIntersectionLane = [&](int ID) {
             auto lane = roadNetwork->getLane(ID);
             if (lane->get("turnDirection")) {
-                auto turnDir = lane->get("turnDirection")->value;
+                auto turnDir = lane->get("turnDirection")->getValue();
                 if (turnDir.length() > 2) return true;
             }
             return false;
@@ -793,7 +793,7 @@ void VRTrafficSimulation::trafficSimThread(VRThreadWeakPtr tw) {
                 //float cc = abs((p.second - v1.t->getPose()->pos()).dot(dir.cross(v1.t->getPose()->up())));
                 auto thisRoad = roadNetwork->getLane(vehicle.pos.edge);
                 if (thisRoad->get("turnDirection")) {
-                    auto turnDir = thisRoad->get("turnDirection")->value;
+                    auto turnDir = thisRoad->get("turnDirection")->getValue();
                     if (turnDir == "right") continue;
                 }
                 float cc  = abs((p.second - v1.simPose->pos()).dot(dir.cross(v1.simPose->up())));
@@ -927,7 +927,7 @@ void VRTrafficSimulation::trafficSimThread(VRThreadWeakPtr tw) {
                 nextInterE = interE;
                 vehicle.nextIntersectionE = interE;
 
-                auto type = newLaneSegment->getEntity("nextIntersection")->get("type")->value;
+                auto type = newLaneSegment->getEntity("nextIntersection")->get("type")->getValue();
                 auto g = roadNetwork->getGraph();
                 //cout << type << endl;
                 if ((type != "intersection" && type != "fork" && g->getNextEdges(g->getEdge(eID)).size()==1) || !roadNetwork->isIntersection(interE->getEntity())) {
@@ -999,7 +999,7 @@ void VRTrafficSimulation::trafficSimThread(VRThreadWeakPtr tw) {
             if (!nextInterE) return;// recDetection(vehicle.lastFoundIntersection);
             if (vehicle.distanceToNextIntersec > 60) return;
             auto inLanes = nextInterE->getInLanes();
-            auto ttype = nextInterE->getEntity()->get("type")->value;
+            auto ttype = nextInterE->getEntity()->get("type")->getValue();
             //if ( ttype == "fork" ) return;
 
             if (ttype == "fork") {
@@ -1061,7 +1061,7 @@ void VRTrafficSimulation::trafficSimThread(VRThreadWeakPtr tw) {
                         auto nextLaneSegment = roadNetwork->getLaneSegment(eID);
                         auto nIE = roadNetwork->getIntersection(nextLaneSegment->getEntity("nextIntersection"));
                         if (nIE) {
-                            auto type = nextLaneSegment->getEntity("nextIntersection")->get("type")->value;
+                            auto type = nextLaneSegment->getEntity("nextIntersection")->get("type")->getValue();
                             //if (type == "fork") cout << "lul found fork" << endl;
                             if (type != "intersection") { return recL(nextLane, nextID, posV); }
                         }
@@ -1159,7 +1159,7 @@ void VRTrafficSimulation::trafficSimThread(VRThreadWeakPtr tw) {
         if (vehicle.nextTurnLane != -1) {
             auto nextRoad = roadNetwork->getLane(vehicle.nextTurnLane);
             if (nextRoad->get("turnDirection")) {
-                auto turnDir = nextRoad->get("turnDirection")->value;
+                auto turnDir = nextRoad->get("turnDirection")->getValue();
                 if (turnDir == "straight") { vehicle.turnAhead = 0; }
                 if (turnDir == "left") { vehicle.turnAhead = 1; }
                 if (turnDir == "right") { vehicle.turnAhead = 2; }
@@ -1918,7 +1918,7 @@ void VRTrafficSimulation::updateIntersectionVis(bool in){
 	for (auto intersection : intersections){
         int pID0 = gg0.pushVert(intersection->getEntity()->getEntity("node")->getVec3("position")+Vec3d(0,5,0));
         gg0.pushPoint();
-        string anno = toString(toString(intersection->getEntity()->get("type")->value));
+        string anno = toString(toString(intersection->getEntity()->get("type")->getValue()));
         insecTAnn->set(pID0, intersection->getEntity()->getEntity("node")->getVec3("position")+Vec3d(0,5.5,0), anno);
 
         auto lights = intersection->getTrafficLights();
@@ -1930,7 +1930,7 @@ void VRTrafficSimulation::updateIntersectionVis(bool in){
             int pID1 = gg2.pushVert(p1);
             int pID2 = gg2.pushVert(p2);
             gg2.pushLine(pID1,pID2);
-            string anno = toString(light->getEntity()->getName()) + " " + toString(intersection->getEntity()->get("type")->value);
+            string anno = toString(light->getEntity()->getName()) + " " + toString(intersection->getEntity()->get("type")->getValue());
             insecAnn->set(pID1, light->getPose()->pos()+Vec3d(0,0.5,0), anno);
         }
 	}
@@ -2175,7 +2175,7 @@ string VRTrafficSimulation::getVehicleData(int ID){
     if (v.turnAhead == 1) turnDir = "left";
     if (v.turnAhead == 2) turnDir = "right";
     res+= nl + " turnAhead: " + toString(turnDir);
-    res+= nl + " nextInter: " + toString(v.nextIntersectionE->getEntity()->get("type")->value);
+    res+= nl + " nextInter: " + toString(v.nextIntersectionE->getEntity()->get("type")->getValue());
     res+= nl + " roadEdge: " + toString(v.pos.edge);
     res+= nl + " roadPos: " + toString(v.pos.pos);
     res+= nl + " roadLength: " + toString(roads[v.pos.edge].length);
@@ -2204,9 +2204,9 @@ string VRTrafficSimulation::getEdgeData(int ID){
     edgeLength += toString(graph->getPosition(edge.from)->pos()) + " " + toString(graph->getPosition(edge.to)->pos());
     if (!roadNetwork->getLaneSegment(ID)) cout << "LaneSeg not found" << endl;
     else {
-        if (roadNetwork->getLaneSegment(ID)->getEntity("nextIntersection")) nextIE += roadNetwork->getLaneSegment(ID)->getEntity("nextIntersection")->getName() + " - " + roadNetwork->getLaneSegment(ID)->getEntity("nextIntersection")->get("type")->value;
+        if (roadNetwork->getLaneSegment(ID)->getEntity("nextIntersection")) nextIE += roadNetwork->getLaneSegment(ID)->getEntity("nextIntersection")->getName() + " - " + roadNetwork->getLaneSegment(ID)->getEntity("nextIntersection")->get("type")->getValue();
         else nextIE += "not found";
-        if (roadNetwork->getLaneSegment(ID)->getEntity("lastIntersection")) lastIE += roadNetwork->getLaneSegment(ID)->getEntity("lastIntersection")->getName() + " - " + roadNetwork->getLaneSegment(ID)->getEntity("lastIntersection")->get("type")->value;
+        if (roadNetwork->getLaneSegment(ID)->getEntity("lastIntersection")) lastIE += roadNetwork->getLaneSegment(ID)->getEntity("lastIntersection")->getName() + " - " + roadNetwork->getLaneSegment(ID)->getEntity("lastIntersection")->get("type")->getValue();
         else lastIE += "not found";
     }
 

@@ -131,18 +131,18 @@ bool Variable::has(VariablePtr other, VPath& path1, VPath& path2, VROntologyPtr 
             for (auto v : p.second) { // local properties
                 //cout << " prop: " << v->value << " " << oName << " " << bool(v->value == oName) << endl;
                 //if (v->value == other->value) matches[e].push_back(0); // TODO: direct match with other variable value
-                if (v.second->value == oName) {
-                    VRReasoner::print( indent+"        found match! " + v.second->value + " and " + oName);
+                if (v.second->getValue() == oName) {
+                    VRReasoner::print( indent+"        found match! " + v.second->getValue() + " and " + oName);
                     return true;
                 }
 
                 // recursive has! has advantages and disadvantages!!
                 // TODO: make it optional in semantics context!
                 // TODO: maybe introduce a cycles detection?
-                auto childEntity = onto->getEntity(v.second->value);
+                auto childEntity = onto->getEntity(v.second->getValue());
                 if (evaluations.count(e->ID))
                     if (evaluations[e->ID].state == Evaluation::INVALID) continue;
-                if (childEntity) VRReasoner::print( indent+"        computeMatches recursion, val: " + v.second->value + " and entity: " + childEntity->getName());
+                if (childEntity) VRReasoner::print( indent+"        computeMatches recursion, val: " + v.second->getValue() + " and entity: " + childEntity->getName());
                 if (computeMatches(childEntity, oName, indent+"  ")) return true;
             }
         }
@@ -321,9 +321,9 @@ vector<string> VPath::getValue(VREntityPtr e) {
 
     if (size() == 1) {
         if (auto var = e->get("var")) {
-            if (e->is_a("float")) res.push_back( var->value );
-            if (e->is_a("int")) res.push_back( var->value );
-            if (e->is_a("string")) res.push_back( var->value );
+            if (e->is_a("float")) res.push_back( var->getValue() );
+            if (e->is_a("int")) res.push_back( var->getValue() );
+            if (e->is_a("string")) res.push_back( var->getValue() );
         }
         if (e->is_a("Vector")) res.push_back( e->asVectorString() );
         else res.push_back( e->getName() );
@@ -355,14 +355,14 @@ vector<string> VPath::getValue(VREntityPtr e) {
         if (i == size()-1) { // finish
             //if (size() > 3) cout << padding << " traversePath finish " << i << " for " << nodes[i] << endl;
             for (auto p : getEntityProperties(e,nodes[i])) {
-                //if (size() > 3) cout << padding << "  traversePath found " << p->value << endl;
-                res.push_back(p->value);
+                //if (size() > 3) cout << padding << "  traversePath found " << p->getValue() << endl;
+                res.push_back(p->getValue());
             }
         } else { // traverse
             //if (size() > 3) cout << padding << " traversePath continue " << i << " for " << nodes[i] << endl;
             for (auto p : getEntityProperties(e,nodes[i])) {
-                //if (size() > 3) cout << padding << "  traversePath " << i << " p " << p->value << endl;
-                auto e2 = onto->getEntity(p->value);
+                //if (size() > 3) cout << padding << "  traversePath " << i << " p " << p->getValue() << endl;
+                auto e2 = onto->getEntity(p->getValue());
                 if (!e2) continue;
                 traversePath(e2,i+1,padding+"  ");
             }
@@ -471,7 +471,7 @@ vector<string> Term::computeMathExpression(VRSemanticContextPtr context) {
                 if (e.second->is_a("Vector")) {
                     auto props = e.second->getAll();
                     vector<string> vec(props.size());
-                    for (unsigned int i=0; i<props.size(); i++) vec[i] = props[i]->value;
+                    for (unsigned int i=0; i<props.size(); i++) vec[i] = props[i]->getValue();
                     values.push_back( "["+vec[0]+","+vec[1]+","+vec[2]+"]" );
                 } else {
                     auto vals = p.getValue(e.second);

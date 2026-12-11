@@ -25,6 +25,10 @@ VRPropertyPtr VRProperty::create(string name, string type) { return VRPropertyPt
 void VRProperty::setType(string type) { this->type = type; }
 string VRProperty::getType() { return type; }
 string VRProperty::getValue() { return value; }
+vector<string> VRProperty::getParents() { return parents; }
+
+void VRProperty::setParents(const vector<string>& p) { parents = p; }
+void VRProperty::addParent(string p) { parents.push_back(p); }
 
 void VRProperty::setValue(string value) {
     if (!isNumber(value)) for (char c : string(".,")) replace(value.begin(), value.end(),c,'_');
@@ -47,5 +51,13 @@ string VRProperty::toString() {
 VRPropertyPtr VRProperty::copy() {
     auto p = create(base_name, type);
     p->setValue( value );
+    return p;
+}
+
+VRPropertyPtr VRProperty::clone() {
+    auto p = create(base_name, type);
+    p->ID = ID;
+    p->value = value;
+    p->parents = parents;
     return p;
 }
