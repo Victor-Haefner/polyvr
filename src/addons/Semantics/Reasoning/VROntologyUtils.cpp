@@ -1,9 +1,9 @@
 #include "VROntologyUtils.h"
+#include <atomic>
 
 int guid() {
-    static int id = 0;
-    id++;
-    return id;
+    static std::atomic<int> id{0};
+    return ++id;
 }
 
 VROntoID::VROntoID() { ID = guid(); }

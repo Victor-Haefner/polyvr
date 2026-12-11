@@ -4,6 +4,7 @@
 #include <map>
 #include <list>
 #include <iostream>
+#include "VRMutex.h"
 #include "toString.h"
 #include "VRStorage_template.h"
 #include "VRFunction.h"
@@ -11,6 +12,15 @@
 
 using namespace OSG;
 
+namespace {
+    VRMutex& nameRegistryMutex() {
+        // Static VRName instances may unregister after the registry is destroyed.
+        static auto* mutex = new VRMutex;
+        return *mutex;
+    }
+
+    bool namespacesValid = true;
+}
 
 struct VRNamePool {
     list<pair<int,int>> ranges; // ranges of suffixes
@@ -85,16 +95,19 @@ struct VRNamePool {
 VRNameSpace::VRNameSpace(string nspace) : nspace(nspace) {}
 
 int VRNameSpace::getSuffix(const string& base, const int& hint) {
+    VRLock lock(nameRegistryMutex());
     auto& pool = nameDict[base];
     if (hint != -1 && !pool.has(hint)) return hint;
     return pool.get();
 }
 
 void VRNameSpace::removeName(const string& base, const int& suffix) {
+    VRLock lock(nameRegistryMutex());
     if (nameDict.count(base)) nameDict[base].sub(suffix);
 }
 
 string VRNameSpace::compileName(const string& base, const int& suffix) {
+    VRLock lock(nameRegistryMutex());
     if (!unique) return base;
     string name = base;
     if (suffix > 0) name += separator + toString(suffix);
@@ -102,15 +115,29 @@ string VRNameSpace::compileName(const string& base, const int& suffix) {
     return name;
 }
 
-void VRNameSpace::setSeparator(char   s) { separator = s; }
-void VRNameSpace::setUniqueNames(bool b) { unique = b; }
-void VRNameSpace::filterNameChars(string chars, char replacement) { filter = chars; filter_rep = replacement; }
+void VRNameSpace::setSeparator(char s) {
+    VRLock lock(nameRegistryMutex());
+    separator = s;
+}
+
+void VRNameSpace::setUniqueNames(bool b) {
+    VRLock lock(nameRegistryMutex());
+    unique = b;
+}
+
+void VRNameSpace::filterNameChars(string chars, char replacement) {
+    VRLock lock(nameRegistryMutex());
+    filter = chars;
+    filter_rep = replacement;
+}
 
 void VRNameSpace::applyFilter(string& name) {
+    VRLock lock(nameRegistryMutex());
     for (char c : filter) replace(name.begin(), name.end(),c,filter_rep);
 }
 
 int VRNameSpace::getNameNumber() {
+    VRLock lock(nameRegistryMutex());
     int N = 0;
     for (const auto& n : nameDict) {
         for (const auto& r : n.second.ranges) {
@@ -122,13 +149,12 @@ int VRNameSpace::getNameNumber() {
 }
 
 void VRNameSpace::print() {
+    VRLock lock(nameRegistryMutex());
     for (auto n : nameDict) {
         cout << "\n " << n.first << flush;
         for (auto r : n.second.ranges) cout << "\n  " << r.first << " " << r.second << flush;
     }
 }
-
-bool namespacesValid = true;
 
 class VRNameManager {
     private:
@@ -136,7 +162,10 @@ class VRNameManager {
 
     public:
         VRNameManager() {}
-        ~VRNameManager() { namespacesValid = false; }
+        ~VRNameManager() {
+            VRLock lock(nameRegistryMutex());
+            namespacesValid = false;
+        }
 
         VRNameSpace* getNameSpace(string s) {
             if (!nameDicts.count(s)) nameDicts[s] = VRNameSpace(s);
@@ -160,7 +189,10 @@ VRName::VRName() {
 
 VRName::~VRName() { doUnregister(); }
 
-void VRName::printInternals() { nmgr.print(); }
+void VRName::printInternals() {
+    VRLock lock(nameRegistryMutex());
+    if (namespacesValid) nmgr.print();
+}
 VRNameSpace* VRName::getNameSpace() { return nameSpace; }
 VRNameSpace* VRName::resetNameSpace() { return setNameSpace("__global__"); }
 string VRName::getName() { return name; }
@@ -168,6 +200,7 @@ string VRName::getBaseName() { return base_name; }
 int VRName::getNameSuffix() { return name_suffix; }
 
 void VRName::doRegister() {
+    VRLock lock(nameRegistryMutex());
     if (!namespacesValid) return;
     doUnregister();
     if (!nameSpace) nameSpace = nmgr.getNameSpace(nameSpaceName);
@@ -181,6 +214,7 @@ void VRName::doRegister() {
 }
 
 void VRName::doUnregister() {
+    VRLock lock(nameRegistryMutex());
     if (!namespacesValid) return;
     if (!registeredNameSpace) return;
     registeredNameSpace->removeName(registeredBaseName, registeredSuffix);
@@ -188,6 +222,7 @@ void VRName::doUnregister() {
 }
 
 VRNameSpace* VRName::setNameSpace(string s) {
+    VRLock lock(nameRegistryMutex());
     if (!namespacesValid) return 0;
     nameSpaceName = s;
     if (nameSpace && nameSpace->nspace == s) return nameSpace;
@@ -199,6 +234,7 @@ VRNameSpace* VRName::setNameSpace(string s) {
 }
 
 string VRName::setName(string name) {
+    VRLock lock(nameRegistryMutex());
     if (!namespacesValid) return "";
     if (!nameSpace) nameSpace = nmgr.getNameSpace(nameSpaceName);
     nameSpace->applyFilter(name);
@@ -231,6 +267,7 @@ string VRName::setName(string name) {
 }
 
 void VRName::setup(VRStorageContextPtr context) {
+    VRLock lock(nameRegistryMutex());
     if (!namespacesValid) return;
     doUnregister();
     nameSpace = nmgr.getNameSpace(nameSpaceName);
