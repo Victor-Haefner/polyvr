@@ -232,6 +232,7 @@ class VRPipeSystem : public VRTransform {
 
         atomic<double> timeScale = 1.0;
         atomic<double> simTime = 0.0;
+        atomic<double> simulationFPS = 0.0;
         bool debugVerbose = false;
         const double gravity = 9.81;
         const double atmosphericPressure = 101325; // Pa at sea level (1 atm)
@@ -319,6 +320,7 @@ class VRPipeSystem : public VRTransform {
 		void setVisuals(vector<string> layers);
 		void setTimeScale(double s);
 		double getSimulationTime();
+		double getFPS();
         void queueEdit(VRUpdateCbPtr edit);
 
 		void update();

@@ -23,6 +23,7 @@
 #include "core/scene/VRSceneManager.h"
 #include "core/setup/devices/VRSignal.h"
 #include "core/utils/Thread.h"
+#include "core/utils/VRTimer.h"
 #endif
 
 using namespace OSG;
@@ -725,6 +726,8 @@ struct VRPipeSystem::SimulationThread {
     Tick tick = Tick::Idle;
     unsigned long long revision = 0;
     double simulatedTime = 0.0;
+    VRTimer fpsTimer;
+    int completedTicks = 0;
     decltype(VRGlobals::CURRENT_FRAME) lastSyncFrame = -1;
     decltype(VRGlobals::CURRENT_FRAME) lastPublishFrame = -1;
     Notifications pendingNotifications;
@@ -763,6 +766,13 @@ struct VRPipeSystem::SimulationThread {
             VRLock lock(*system.modelMutex);
             simulatedTime = elapsed;
             tick = Tick::Complete;
+            ++completedTicks;
+        }
+        const double elapsedMs = fpsTimer.stop();
+        if (elapsedMs >= 1000.0) {
+            system.simulationFPS = 1000.0 * completedTicks / elapsedMs;
+            completedTicks = 0;
+            fpsTimer.reset();
         }
         doFrameSleep(timer.stop(), 60);
     }
@@ -1443,6 +1453,7 @@ void VRPipeSystem::setDoVisual(bool b, float s) {
 
 void VRPipeSystem::setTimeScale(double s) { timeScale = s; } // atomic
 double VRPipeSystem::getSimulationTime() { return simTime; } // atomic
+double VRPipeSystem::getFPS() { return simulationFPS; }
 
 void VRPipeSystem::queueEdit(VRUpdateCbPtr edit) {
     if (!edit) return;
