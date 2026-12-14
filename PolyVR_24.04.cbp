@@ -2057,6 +2057,13 @@
 		<Unit filename="src/core/gui/imgui/imWidgets/VRImguiCombo.h">
 			<Option target="PVR-Gui-d" />
 		</Unit>
+		<Unit filename="src/core/gui/imgui/imWidgets/VRImguiFPS.cpp">
+			<Option target="PVR-Gui-d" />
+			<Option target="Release" />
+		</Unit>
+		<Unit filename="src/core/gui/imgui/imWidgets/VRImguiFPS.h">
+			<Option target="PVR-Gui-d" />
+		</Unit>
 		<Unit filename="src/core/gui/imgui/imWidgets/VRImguiInput.cpp">
 			<Option target="Release" />
 			<Option target="PVR-Gui-d" />

@@ -8,6 +8,7 @@
 
 #include "core/utils/VRUtilsFwd.h"
 #include "VRImguiUtils.h"
+#include "imWidgets/VRImguiFPS.h"
 #include "imWidgets/VRImguiInput.h"
 #include "imWidgets/VRImguiCombo.h"
 #include "imWidgets/VRImguiTreeview.h"
@@ -35,6 +36,10 @@ class ImSection : public ImWidget {
 };
 
 class ImToolbar : public ImSection {
+    private:
+        ImguiFPS fps;
+        int lastFpsSecond = -1;
+
     public:
         int uiTheme = 1;
         int uiFont = 0;

@@ -23,6 +23,7 @@
 #include "../clipboard/clip.h"
 #include "../VRGuiManager.h"
 #include "core/utils/VRTimer.h"
+#include "core/utils/VRGlobals.h"
 #include "core/setup/windows/glut/GlutWindow.h"
 
 
@@ -216,11 +217,18 @@ void ImToolbar::begin() {
     ImGui::SameLine(); if (ImGui::Checkbox("Fotomode", &fotomode)) uiSignal("ui_toggle_fotomode", {{"active",toString(fotomode)}});
 
 
-    ImGui::SameLine();
-    double x1 = ImGui::GetCursorPosX();
-    double x2 = ImGui::GetWindowWidth()-400*io.FontGlobalScale;
+    fps.update(OSG::VRGlobals::FRAME_RATE.fps);
 
-    ImGui::SameLine(max(x1,x2));
+    ImGui::SameLine();
+    float themeX = ImGui::GetWindowWidth() - 400 * io.FontGlobalScale;
+    float fpsX = themeX - ImguiFPS::width() - ImGui::GetStyle().ItemSpacing.x;
+
+    if (fpsX >= ImGui::GetCursorPosX()) {
+        ImGui::SetCursorPosX(fpsX);
+        fps.render();
+        ImGui::SameLine();
+    }
+    ImGui::SetCursorPosX(max(ImGui::GetCursorPosX(), themeX));
 
     ImGui::TextUnformatted("Theme:"); ImGui::SameLine();
 
