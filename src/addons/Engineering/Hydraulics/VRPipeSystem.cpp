@@ -311,7 +311,7 @@ void VRPipeSystem::addTankParticles(int nID, string type, double mass) {
     e->set("level", toString(newLevel,12));
 
     bool tankOpen = e->getValue("isOpen", false);
-    if (!tankOpen) { // update pressurized tank
+    if (!tankOpen && newLevel < 1.0) { // gas cushion
         double oldVolume = (1.0-tankLevel)*tankVolume;
         double tankPressure = e->getValue("pressure", atmosphericPressure);
         double initialGasVolume = e->getValue("initialGasVolume", oldVolume); // avoid drift
@@ -363,7 +363,7 @@ VRPipeEnd::~VRPipeEnd() {}
 VRPipeEndPtr VRPipeEnd::create(VRPipeSegmentPtr s, int n, double h) { return VRPipeEndPtr( new VRPipeEnd(s,n,h) ); }
 
 void VRPipeEnd::toXML(XMLElementPtr n) {
-    n->setAttribute("pressure", toString(pressure));
+    n->setAttribute("pressure", toString(pressure, 12));
     n->setAttribute("flow", toString(flow));
     n->setAttribute("hydraulicHead", toString(hydraulicHead));
     n->setAttribute("pressurized", toString(pressurized));
@@ -390,7 +390,9 @@ void VRPipeEnd::updateGeometry(GraphPtr graph) {
 }
 
 void VRPipeEnd::setInitialHead() { // initial guess
-    hydraulicHead = height;// + (Ppipe - atmosphericPressure) / (pipeDensity * gravity);
+    auto s = pipe.lock();
+    if (!s) return;
+    hydraulicHead = elevation() + (pressure - pipeAtmosphericPressure) / (s->fluid.effectiveDensity * s->gravity);
 }
 
 // Pipe Segment ----
@@ -407,6 +409,7 @@ VRPipeSegmentPtr VRPipeSegment::create(int eID, double radius, double length, do
 
 void VRPipeSegment::toXML(XMLElementPtr n) {
     n->setAttribute("level", toString(level));
+    n->setAttribute("pressure", toString(pressure, 12));
     n->setAttribute("fluidLvl", toString(fluidLvl));
     n->setAttribute("hydraulicHead", toString(hydraulicHead));
     n->setAttribute("pressurized", toString(pressurized));
@@ -437,6 +440,23 @@ void VRPipeSegment::fromXML(XMLElementPtr n) {
     auto e2n = n->getChild("End", 1);
     if (e1n) end1.lock()->fromXML(e1n);
     if (e2n) end2.lock()->fromXML(e2n);
+
+    if (n->hasAttribute("pressure")) toValue(n->getAttribute("pressure"), pressure);
+    else { // Legacy snapshots used head and the bottom of each port.
+        double rg = fluid.effectiveDensity * gravity;
+        pressure = pipeAtmosphericPressure + rg * (hydraulicHead - elevation());
+        for (auto e : {end1.lock(), end2.lock()})
+            e->pressure = pipeAtmosphericPressure + rg * (e->hydraulicHead - e->elevation());
+    }
+    updateHeads();
+}
+
+void VRPipeSegment::updateHeads() {
+    double rg = fluid.effectiveDensity * gravity;
+    hydraulicHead = elevation() + (pressure - pipeAtmosphericPressure) / rg;
+    for (auto e : {end1.lock(), end2.lock()}) {
+        if (e) e->hydraulicHead = e->elevation() + (e->pressure - pipeAtmosphericPressure) / rg;
+    }
 }
 
 VRPipeEndPtr VRPipeSegment::otherEnd(VRPipeEndPtr e) {
@@ -476,6 +496,7 @@ void VRPipeSegment::updateGeometry(GraphPtr graph, double friction) {
 
     fluidMin = min(p1[1], p2[1]) - zRadius;
     fluidMax = max(p1[1], p2[1]) + zRadius;
+    setLevel(level); // refresh free-surface elevation after geometry changes
 }
 
 double VRPipeSegment::computeRegime(double Q) {
@@ -513,18 +534,21 @@ double VRPipeSegment::fluidVolume() {
 }
 
 double VRPipeSegment::computeEffectiveResistance(const double& flow) {
+    return computePressureResistance(flow) / (fluid.effectiveDensity * gravity);
+}
+
+double VRPipeSegment::computePressureResistance(const double& flow) {
     double k = regime;
-    double rho_g = fluid.effectiveDensity * gravity;
-    double Rl = resistanceLaminar / rho_g;
-    if (k <= 0.0) return max( Rl, 1e-9 );
-
+    // Linearized pressure loss per volumetric flow (Pa s/m³).
+    double Rl = resistanceLaminar;
     double Q = abs(flow);
-    if (Q < 1e-6) return max( Rl, 1e-9 );
-    double Rt = resistanceTurbulent * Q / rho_g;
-    if (k >= 1.0) return max( Rt, 1e-9 );
-
-    return max( Rl*(1.0-k) + Rt*k, 1e-9 );
-};
+    double R = Rl;
+    if (k > 0.0 && Q >= 1e-6) {
+        double Rt = resistanceTurbulent * Q;
+        R = k >= 1.0 ? Rt : Rl*(1.0-k) + Rt*k;
+    }
+    return max(R, 1e-9 * fluid.effectiveDensity * gravity); // legacy head resistance floor
+}
 
 // Pipe Node ----
 
@@ -1023,8 +1047,7 @@ int VRPipeSystem::addSegment(double radius, int n1, int n2, double level, double
     s->updateGeometry(graph, mat->friction);
     e1->updateGeometry(graph);
     e2->updateGeometry(graph);
-    e1->setInitialHead();
-    e2->setInitialHead();
+    s->updateHeads();
     return sID;
 }
 
@@ -1294,6 +1317,7 @@ void VRPipeSystem::applyNodePose(int nID, PosePtr p, int frame) {
         auto e2 = pipe->end2.lock();
         e1->updateGeometry(graph);
         e2->updateGeometry(graph);
+        pipe->updateHeads();
 
         if (pipe->createdFrame == frame) return; // ignore fluid movement during setup
 
@@ -1365,9 +1389,9 @@ int VRPipeSystem::splitSegment(int sID) {
     double flow1 = e1->flow;
     double flow2 = e2->flow;
     double flowm = (flow1+flow2)*0.5;
-    double Hp = pipe->hydraulicHead;
-    double H1 = e1->hydraulicHead;
-    double H2 = e2->hydraulicHead;
+    double Pc = pipe->pressure;
+    double pStart = e1->pressure;
+    double pEnd = e2->pressure;
 
     double mfV = pipe->missingFluidVolume;
     double efV = pipe->excessFluidVolume;
@@ -1379,8 +1403,8 @@ int VRPipeSystem::splitSegment(int sID) {
     auto pipe2 = segments[s2ID];
     pipe1->fluid = fluid;
     pipe2->fluid = fluid;
-    pipe1->hydraulicHead = (H1+Hp)*0.5;
-    pipe2->hydraulicHead = (Hp+H2)*0.5;
+    pipe1->pressure = (pStart+Pc)*0.5;
+    pipe2->pressure = (Pc+pEnd)*0.5;
     pipe1->regime = regime;
     pipe2->regime = regime;
     pipe1->pressurized = pressurized;
@@ -1396,10 +1420,13 @@ int VRPipeSystem::splitSegment(int sID) {
     e21->flow = flowm;
     e22->flow = flow2;
 
-    e11->hydraulicHead = H1;
-    e12->hydraulicHead = Hp;
-    e21->hydraulicHead = Hp;
-    e22->hydraulicHead = H2;
+    e11->pressure = pStart;
+    e12->pressure = Pc;
+    e21->pressure = Pc;
+    e22->pressure = pEnd;
+
+    pipe1->updateHeads();
+    pipe2->updateHeads();
 
     pipe1->missingFluidVolume = mfV*0.5;
     pipe1->excessFluidVolume  = efV*0.5;
@@ -1592,7 +1619,7 @@ void VRPipeSystem::setTankPressure(int nID, double p) {
     VRLock lock(*modelMutex);
     ++modelRevision;
     auto e = getNodeEntity(nID);
-    if (e) e->getEntity("fluid")->set("pressure", toString(p));
+    if (e) e->set("pressure", toString(p));
 }
 
 void VRPipeSystem::setTankTemperature(int nID, double p) {
@@ -1612,7 +1639,7 @@ void VRPipeSystem::setTankDensity(int nID, double p) {
 double VRPipeSystem::getTankPressure(int nID) {
     VRLock lock(*modelMutex);
     auto e = getNodeEntity(nID);
-    return e ? e->getEntity("fluid")->getValue("pressure", atmosphericPressure) : 0.0;
+    return e ? e->getValue("pressure", atmosphericPressure) : 0.0;
 }
 
 double VRPipeSystem::getTankDensity(int nID) {
@@ -1634,6 +1661,7 @@ void VRPipeSystem::setPipeRadius(int i, double r) {
     auto e2 = segments[i]->end2.lock();
     if (e1) e1->updateGeometry(graph);
     if (e2) e2->updateGeometry(graph);
+    if (e1 && e2) segments[i]->updateHeads();
 }
 
 void VRPipeSystem::setPipePressure(int i, double p1, double p2) {
@@ -1644,6 +1672,10 @@ void VRPipeSystem::setPipePressure(int i, double p1, double p2) {
     auto e2 = segments[i]->end2.lock();
     if (e1) e1->pressure = p1;
     if (e2) e2->pressure = p2;
+    if (e1 && e2) {
+        segments[i]->pressure = (p1+p2)*0.5;
+        segments[i]->updateHeads();
+    }
 }
 
 void VRPipeSystem::setPipeTemperature(int i, double t) {
@@ -2776,15 +2808,14 @@ void VRPipeSystem::assignBoundaryPressures(double dt, double dT) {
             double outletRadius = entity->getValue("radius", 0.0);
             if (outletRadius < 1e-9) continue; // closed
 
-            double outletPressure = entity->getValue("pressure", atmosphericPressure);
-            for (auto& e : node->pipes) {
-                auto pipe = e->pipe.lock();
-                e->hydraulicHead = e->height + outletPressure/pipe->fluid.effectiveDensity/gravity;
-            }
+            // Existing scenes specify outlet pressure relative to atmosphere.
+            double outletPressure = entity->getValue("pressure", 0.0);
+            for (auto& e : node->pipes) e->pressure = atmosphericPressure + outletPressure;
             continue;
         }
 
         if (entity->is_a("Tank")) {
+            if (entity->getValue("pressurized", false)) continue;
             VRFluidComposition tFluid;
             tFluid.fromEntity( entity->getEntity("fluid") );
 
@@ -2792,8 +2823,6 @@ void VRPipeSystem::assignBoundaryPressures(double dt, double dT) {
             double tankLevel = entity->getValue("level", 1.0);
             double tankDensity = tFluid.effectiveDensity;
             bool tankOpen = entity->getValue("isOpen", false);
-            bool tankPressurized = entity->getValue("pressurized", false);
-            if (tankPressurized) continue; // just a full tank
 
             double tankPressure = entity->getValue("pressure", atmosphericPressure);
             if (tankOpen) tankPressure = atmosphericPressure;
@@ -2804,17 +2833,9 @@ void VRPipeSystem::assignBoundaryPressures(double dt, double dT) {
 
             double fluidHeight = (tankLevel-0.5)*tankHeight + nPos[1];
             for (auto& e : node->pipes) {
-                double depth = max(0.0, fluidHeight - e->height);
-                double Pfluid = depth * tankDensity * gravity;
-                double Pgauge = tankPressure + Pfluid - atmosphericPressure;
-                double hydrHead = e->height + fluidEffect * Pgauge / (tankDensity * gravity);
-                e->hydraulicHead = hydrHead;
-                /*if (n.first == 4)
-                cout << " tank boundary expr.: hH: " << e->hydraulicHead
-                    << ", tankOpen: " << tankOpen << ", d: " << depth
-                    << ", tP " << tankPressure << ", fP " << Pfluid << ", gP " << Pgauge
-                    << " rho: " << tankDensity
-                    << endl;*/
+                double depth = max(0.0, fluidHeight - e->elevation());
+                double Pgauge = tankPressure - atmosphericPressure + depth * tankDensity * gravity;
+                e->pressure = atmosphericPressure + fluidEffect * Pgauge;
             }
         }
 
@@ -2831,9 +2852,8 @@ void VRPipeSystem::assignBoundaryPressures(double dt, double dT) {
             double h = sqrt(a);
             double h1 = nPos[1] + h*(l1-0.5);
             double h2 = nPos[1] + h*(l2-0.5);
-            if (!chamber1Pressurized) e1->hydraulicHead = h1;
-            if (!chamber2Pressurized) e2->hydraulicHead = h2;
-            //cout << "bcond cyl " << h1 << "/" << h2 << "  " << e1->hydraulicHead << "/" << e2->hydraulicHead << endl;
+            if (!chamber1Pressurized) e1->pressure = atmosphericPressure + (h1 - e1->elevation()) * e1->pipe.lock()->fluid.effectiveDensity * gravity;
+            if (!chamber2Pressurized) e2->pressure = atmosphericPressure + (h2 - e2->elevation()) * e2->pipe.lock()->fluid.effectiveDensity * gravity;
         }
     }
 
@@ -2847,18 +2867,9 @@ void VRPipeSystem::assignBoundaryPressures(double dt, double dT) {
         if (debugVerbose) cout << " compute imbalance segment " << pipe->eID << ", Qg " << Qg << ", Q12 " << pipe->excessFluidVolume << " " << pipe->missingFluidVolume<< endl;
 
         if (pipe->pressurized && e1->pressurized && e2->pressurized) continue;
-
-        if (!pipe->pressurized) {
-            //cout << " set unpressurized pipe head to " << pipe->fluidLvl << endl;
-            pipe->hydraulicHead = pipe->fluidLvl;
-            continue;
-        }
-        //if (pipe->eID == 48) cout << " pipe48 fluidLvl: " << pipe->fluidLvl << ", head: " << pipe->hydraulicHead << endl;
-
-        if (pipe->fluidLvl > pipe->hydraulicHead) {
-            //cout << " set pressurized pipe head to " << pipe->fluidLvl << endl;
-            pipe->hydraulicHead = pipe->fluidLvl;
-        }
+        double p = atmosphericPressure + (pipe->fluidLvl - pipe->elevation()) * pipe->fluid.effectiveDensity * gravity;
+        if (!pipe->pressurized) pipe->pressure = p;
+        else pipe->pressure = max(pipe->pressure, p);
     }
 }
 
@@ -2890,7 +2901,7 @@ class SparseMatrix {
         }
 };
 
-void VRPipeSystem::solveNodeHeads(double dt) {
+void VRPipeSystem::solveNodePressures(double dt) {
     auto& nodes = workState.nodes;
     auto& segments = workState.segments;
 
@@ -3579,8 +3590,7 @@ void VRPipeSystem::solveNodeHeads(double dt) {
             auto entity = node->entity;
             if (!entity) continue;
 
-            if (entity->is_a("Cylinder"))   { node->stateID = i; i++; }
-            if (entity->is_a("FlowSource")) { node->stateID = i; i++; }
+            if (entity->is_a("Cylinder")) { node->stateID = i; i++; }
         }
         return i;
     };
@@ -3590,9 +3600,9 @@ void VRPipeSystem::solveNodeHeads(double dt) {
             auto& pipe = s.second;
             auto e1 = pipe->end1.lock();
             auto e2 = pipe->end2.lock();
-            x[pipe->stateID] = pipe->hydraulicHead;
-            x[e1->stateID]   = e1->hydraulicHead;
-            x[e2->stateID]   = e2->hydraulicHead;
+            x[pipe->stateID] = pipe->pressure - atmosphericPressure;
+            x[e1->stateID]   = e1->pressure - atmosphericPressure;
+            x[e2->stateID]   = e2->pressure - atmosphericPressure;
         }
 
         for (auto& n : nodes) {
@@ -3606,14 +3616,12 @@ void VRPipeSystem::solveNodeHeads(double dt) {
         }
     };
 
-    auto updateHeads = [&](vector<double>& x) {
-        for (auto& s : segments)  { // update heads
+    auto storePressures = [&](const vector<double>& x) {
+        for (auto& s : segments) {
             auto& pipe = s.second;
-            auto e1 = pipe->end1.lock();
-            auto e2 = pipe->end2.lock();
-            pipe->hydraulicHead = x[pipe->stateID];
-            e1->hydraulicHead   = x[e1->stateID];
-            e2->hydraulicHead   = x[e2->stateID];
+            pipe->pressure = atmosphericPressure + x[pipe->stateID];
+            for (auto e : {pipe->end1.lock(), pipe->end2.lock()})
+                e->pressure = atmosphericPressure + x[e->stateID];
         }
     };
 
@@ -3626,111 +3634,54 @@ void VRPipeSystem::solveNodeHeads(double dt) {
         return H;
     };
 
-    auto setDirichlet = [&](Solver& solver, int i, double H) {
+    auto setDirichlet = [&](Solver& solver, int i, double pressure) {
         solver.A[i].cells.clear();
         solver.A[i][i] = 1.0;
-        solver.b[i] = H;
+        solver.b[i] = pressure;
     };
 
-    auto addFlowBalance = [&](Solver& solver, vector<VRPipeEndPtr> ends) { // sum(Qi) = 0
-        vector<pair<int,double>> links;
-        double Gsum = 0.0;
+    // Positive flow leaves the pipe: Q = G * (pc - pe + rho*g*(zc - ze)).
+    auto conductance = [](const VRPipeSegmentPtr& pipe, const VRPipeEndPtr& e) {
+        return 2.0 / pipe->computePressureResistance(e->flow);
+    };
 
-        for (auto e : ends) {
+    auto addFlowBalance = [&](Solver& solver, const vector<VRPipeEndPtr>& ends,
+                              double tankDensity = 0.0, double pumpGain = 0.0) {
+        if (ends.empty()) return;
+        auto ref = ends.front();
+        int i = ref->stateID;
+        for (auto& e : ends) {
             auto pipe = e->pipe.lock();
-            double R = pipe->computeEffectiveResistance(e->flow);
-            double G = 2.0 / max(R, 1e-9);
-            Gsum += G;
-            links.push_back({ pipe->stateID, G });
-        }
+            double G = conductance(pipe, e);
+            int j = e->stateID;
+            solver.A[i][j] += G;
+            solver.A[i][pipe->stateID] -= G;
+            solver.b[i] += G * pipe->gravityPressure(*e);
 
-        for (auto e : ends) {
-            int i = e->stateID;
-            solver.A[i][i] += Gsum;
-            solver.b[i] = 0.0;
-            for (auto& l : links) solver.A[i][l.first] -= l.second;
+            // Other ports share the reference pressure, adjusted for tank depth or pump gain.
+            if (e == ref) continue;
+            solver.A[j][j] = 1.0;
+            solver.A[j][i] = -1.0;
+            solver.b[j] = tankDensity * gravity * (ref->elevation() - e->elevation()) + pumpGain;
         }
     };
 
-    auto balancePipeFlow = [&](Solver& solver, int centerID, vector<pair<int,double>> links) { // sum(Qi) = 0
-        // links: {neighborStateID, conductance}
-
-        double Gsum = 0.0;
-
-        for (auto& l : links) {
-            int j = l.first;
-            double G = l.second;
-
-            Gsum += G;
-            solver.A[centerID][j] -= G;
-        }
-
-        solver.A[centerID][centerID] += Gsum;
-        solver.b[centerID] = 0.0;
-    };
-
-    auto addDeadEnd = [&](Solver& solver, VRPipeEndPtr e) {
+    auto addDeadEnd = [&](Solver& solver, const VRPipeEndPtr& e) {
         auto pipe = e->pipe.lock();
         int i = e->stateID;
-        int pi = pipe->stateID;
-
-        solver.A[i][i]  =  1.0;
-        solver.A[i][pi] = -1.0;
+        solver.A[i][i] = 1.0;
+        solver.A[i][pipe->stateID] = -1.0;
+        solver.b[i] = pipe->gravityPressure(*e);
     };
 
-    auto addChamberFlow = [&](Solver& solver, VRPipeEndPtr e, int vID, double A) {
-        auto pipe = e->pipe.lock();
-
-        int i  = e->stateID;
-        int pi = pipe->stateID;
-
-        double R = pipe->computeEffectiveResistance(e->flow);
-        double G = 2.0 / max(R, 1e-9); // half-pipe conductance
-
-        /*if (e->flow > 1e-3) {
-            cout << "addChamberFlow"
-                << " eFlow " << e->flow
-                << " R " << R
-                << " G " << G
-                << endl;
-        }*/
-
-        // Desired flow:
-        //
-        //   Qdes = G * (Hpipe - Hend)
-        //
-        // Therefore:
-        //
-        //   Hend - Hpipe = -Qdes / G
-
-        solver.A[i][i]  =  1.0;
-        solver.A[i][pi] = -1.0;
-
-        //solver.b[i]     = -Qdes / G;
-        solver.A[i][vID] = A / G;
-        solver.b[i] = 0.0;
-
-        /*if (i == 2 && Qdes < 0.0 || true)
-        cout << "addChamberFlow " << i
-            << " pipeRegime " << pipe->regime
-            << " R " << R
-            << " G " << G
-            << " Qdes " << Qdes
-            << endl;*/
+    auto addChamberFlow = [&](Solver& solver, const VRPipeEndPtr& e, int vID, double A) {
+        addDeadEnd(solver, e);
+        solver.A[e->stateID][vID] = A / conductance(e->pipe.lock(), e);
     };
 
-    auto addForcedEndFlow = [&](Solver& solver, VRPipeEndPtr e, double Q) {
-        auto pipe = e->pipe.lock();
-
-        int i  = e->stateID;
-        int pi = pipe->stateID;
-
-        double R = pipe->computeEffectiveResistance(e->flow);
-        double G = 2.0 / max(R, 1e-9); // half-pipe conductance
-
-        solver.A[i][i]  =  1.0;
-        solver.A[i][pi] = -1.0;
-        solver.b[i]     =  Q / G; // Force: Hend - Hpipe = Q / G
+    auto addForcedEndFlow = [&](Solver& solver, const VRPipeEndPtr& e, double Q) {
+        addDeadEnd(solver, e);
+        solver.b[e->stateID] += Q / conductance(e->pipe.lock(), e);
     };
 
     auto detectHydraulicIslands = [&](Solver& solver) {
@@ -3820,19 +3771,17 @@ void VRPipeSystem::solveNodeHeads(double dt) {
         auto e1 = pipe->end1.lock();
         auto e2 = pipe->end2.lock();
 
-        int p  = pipe->stateID;
-        int i1 = e1->stateID;
-        int i2 = e2->stateID;
-
-        double R = pipe->computeEffectiveResistance(e1->flow);
-        double G = 2.0 / max(R, 1e-9);
-        double Qg = pipe->imbalanceFluidFlow;
-
-        if (pipe->pressurized) { // Q1 + Q2 = 0 -> G(Hpipe - H1) + G(Hpipe - H2) = 0
-            balancePipeFlow(solver, p, { { i1, G }, { i2, G } });
-            solver.b[p] = Qg;
+        int p = pipe->stateID;
+        if (pipe->pressurized) {
+            solver.b[p] = pipe->imbalanceFluidFlow;
+            for (auto& e : {e1, e2}) {
+                double G = conductance(pipe, e);
+                solver.A[p][p] += G;
+                solver.A[p][e->stateID] -= G;
+                solver.b[p] -= G * pipe->gravityPressure(*e);
+            }
         } else {
-            setDirichlet(solver, p, pipe->fluidLvl);
+            setDirichlet(solver, p, pipe->pressure - atmosphericPressure);
         }
     }
 
@@ -3844,7 +3793,11 @@ void VRPipeSystem::solveNodeHeads(double dt) {
         auto& ends = node->pipes;
 
         if (entity->is_a("Outlet")) {
-            for (auto e : node->pipes) setDirichlet(solver, e->stateID, e->hydraulicHead);
+            bool closed = entity->getValue("radius", 0.0) < 1e-9;
+            for (auto& e : ends) {
+                if (closed) addDeadEnd(solver, e);
+                else setDirichlet(solver, e->stateID, e->pressure - atmosphericPressure);
+            }
             continue;
         }
 
@@ -3854,12 +3807,14 @@ void VRPipeSystem::solveNodeHeads(double dt) {
 
             if (io || !tankPressurized) {
                 for (auto e : ends) {
-                     setDirichlet(solver, e->stateID, e->hydraulicHead);
+                     setDirichlet(solver, e->stateID, e->pressure - atmosphericPressure);
                 }
                 continue;
             }
 
-            addFlowBalance(solver, ends);
+            VRFluidComposition fluid;
+            fluid.fromEntity(entity->getEntity("fluid"));
+            addFlowBalance(solver, ends, fluid.effectiveDensity);
             continue;
         }
 
@@ -3867,20 +3822,6 @@ void VRPipeSystem::solveNodeHeads(double dt) {
             if (ends.size() == 2) {
                 auto e1 = ends[0]; // suction
                 auto e2 = ends[1]; // discharge
-
-                auto pS = e1->pipe.lock();
-                auto pD = e2->pipe.lock();
-
-                int s  = e1->stateID;
-                int d  = e2->stateID;
-                int ps = pS->stateID;
-                int pd = pD->stateID;
-
-                double RS = pS->computeEffectiveResistance(e1->flow);
-                double RD = pD->computeEffectiveResistance(e2->flow);
-
-                double GS = 2.0 / max(RS, 1e-9); // half-pipe conductance
-                double GD = 2.0 / max(RD, 1e-9);
 
                 double control  = entity->getValue("control", 0.0);
                 double state    = entity->getValue("state", 0.0);
@@ -3893,10 +3834,6 @@ void VRPipeSystem::solveNodeHeads(double dt) {
                 entity->set("newState", toString(state, 12));
 
                 if (state < 1e-3 && !isOpen) {
-                    // Pump closed: no flow through either pump port.
-                    //
-                    // QS = 0 -> HS = HpipeS
-                    // QD = 0 -> HD = HpipeD
                     addDeadEnd(solver, e1);
                     addDeadEnd(solver, e2);
                     continue;
@@ -3910,26 +3847,10 @@ void VRPipeSystem::solveNodeHeads(double dt) {
                     double qPump = max(0.0, e1->flow);
 
                     double pumpHead = computePumpHead(entity, qPump);
-                    pumpGain = state * max(0.0, pumpHead);
+                    pumpGain = state * max(0.0, pumpHead) * e1->pipe.lock()->fluid.effectiveDensity * gravity;
                 }
 
-                // Equation 1: pump continuity
-                //
-                // GS(HS - HpipeS) + GD(HD - HpipeD) = 0
-                solver.A[s][s]  += GS;
-                solver.A[s][ps] -= GS;
-                solver.A[s][d]  += GD;
-                solver.A[s][pd] -= GD;
-
-                // Equation 2: pump head jump
-                //
-                // HD - HS = pumpGain
-                //
-                // If pump is off but open, pumpGain = 0, so this becomes HD = HS.
-                solver.A[d][d] =  1.0;
-                solver.A[d][s] = -1.0;
-                solver.b[d] = pumpGain;
-
+                addFlowBalance(solver, ends, 0.0, pumpGain);
                 continue;
             }
 
@@ -3946,10 +3867,6 @@ void VRPipeSystem::solveNodeHeads(double dt) {
                 double m = entity->getValue("mass", 500);
                 double Fext = entity->getValue("force", 0.0);
                 double d = entity->getValue("damping", 500.0);
-                auto pipe1 = e1->pipe.lock();
-                auto pipe2 = e2->pipe.lock();
-                double rho = pipe1->fluid.effectiveDensity;
-
                 double v = entity->getValue("pistonSpeed", 0.0);
                 double A = entity->getValue("area", 0.0);
 
@@ -3959,28 +3876,18 @@ void VRPipeSystem::solveNodeHeads(double dt) {
                     //addChamberFlow(solver, e1,  Q);
                     addChamberFlow(solver, e1, vID, A);
                 } else {
-                    // assignBoundaryPressures() already set this to the free-surface head.
-                    setDirichlet(solver, e1->stateID, e1->hydraulicHead);
+                    setDirichlet(solver, e1->stateID, e1->pressure - atmosphericPressure);
                 }
 
                 if (chamber2Pressurized) {
                     //addChamberFlow(solver, e2, -Q);
                     addChamberFlow(solver, e2, vID, -A);
                 } else {
-                    // assignBoundaryPressures() already set this to the free-surface head.
-                    setDirichlet(solver, e2->stateID, e2->hydraulicHead);
+                    setDirichlet(solver, e2->stateID, e2->pressure - atmosphericPressure);
                 }
 
-                /*double R1 = pipe1->computeEffectiveResistance(e1->flow);
-                double R2 = pipe2->computeEffectiveResistance(e2->flow);
-                double G1 = 2.0 / max(R1, 1e-9); // half-pipe conductance
-                double G2 = 2.0 / max(R2, 1e-9); // half-pipe conductance
-                solver.A[e1->stateID][vID] =  A / G1;
-                solver.A[e2->stateID][vID] = -A / G2;*/
-
-                double k = rho * gravity * A;
-                solver.A[vID][e1->stateID]  = -k;
-                solver.A[vID][e2->stateID]  =  k;
+                solver.A[vID][e1->stateID]  = -A;
+                solver.A[vID][e2->stateID]  =  A;
                 solver.A[vID][vID] =  m/dt + d;
                 solver.b[vID]      =  m/dt * v - Fext;
                 continue;
@@ -4042,6 +3949,14 @@ void VRPipeSystem::solveNodeHeads(double dt) {
     }
 
     auto T5 = timer->stop();
+    // Normalize pressure and flow rows before applying absolute pivot/island thresholds.
+    for (int i = 0; i < N; ++i) {
+        double scale = 0.0;
+        for (auto& c : solver.A[i].cells) scale = max(scale, abs(c.second));
+        if (scale == 0.0) continue;
+        for (auto& c : solver.A[i].cells) c.second /= scale;
+        solver.b[i] /= scale;
+    }
     detectHydraulicIslands(solver); // 8%
     auto T6 = timer->stop();
 
@@ -4062,8 +3977,8 @@ void VRPipeSystem::solveNodeHeads(double dt) {
     //bool ok = solveLinearSystem3(solver); // promising, but not good enough
     //if (!ok) solveLinearSystem(solver); // test as fallback
     auto T7 = timer->stop();
-    //if (!ok) cout << " Error, solveNodeHeads::solveLinearSystem failed!" << endl;
-    updateHeads(solver.x);
+    if (!ok) return;
+    storePressures(solver.x);
     auto T8 = timer->stop();
 
     for (auto& n : nodes) {
@@ -4114,7 +4029,7 @@ void VRPipeSystem::solveNodeHeads(double dt) {
             << endl;*/
 }
 
-void VRPipeSystem::computeHeadFlows(double dt) {
+void VRPipeSystem::computePressureFlows(double dt) {
     auto& nodes = workState.nodes;
     auto& segments = workState.segments;
 
@@ -4135,8 +4050,7 @@ void VRPipeSystem::computeHeadFlows(double dt) {
         return sqrt( abs(dP) / R ) * dir;
     };
 
-    auto computeFlow = [&](const double& dH, const VRPipeSegmentPtr& pipe, bool halfLength = false) -> double {
-        double dP = dH * pipe->fluid.effectiveDensity * gravity;
+    auto computeFlow = [&](const double& dP, const VRPipeSegmentPtr& pipe, bool halfLength = false) -> double {
 
         auto computeFlowByRegime = [&](double k) {
             double Q = 0;
@@ -4155,19 +4069,17 @@ void VRPipeSystem::computeHeadFlows(double dt) {
         double k2 = pipe->computeRegime(abs(Q));
         if (abs(k2-k) > 0.1) Q = computeFlowByRegime(k2); // avoid numeric worst cases, big regime switches!
 
-        //if (abs(Q)> 1e-3 && Q < 0.0) cout << " computeFlow " << " Q: " << Q << ", k: " << k << ", k2: " << k2 << ", dH: " << dH << ", dP: " << dP << endl;
         return Q;
     };
 
-    auto accellerateFlow = [&](const double& dH, const VRPipeSegmentPtr& pipe, const double& Q, bool halfLength = false) -> double {
+    auto accellerateFlow = [&](const double& dP, const VRPipeSegmentPtr& pipe, const double& Q, bool halfLength = false) -> double {
         double Aeff = pipe->area * max(pipe->level, 0.01);
         double L = pipe->fluid.effectiveDensity * pipe->length / max(Aeff, 1e-9); // inertance
-        double R = pipe->computeEffectiveResistance(Q);
+        double R = pipe->computePressureResistance(Q);
         if (halfLength) { R *= 0.5; L *= 0.5; }
 
-        double dP = dH * pipe->fluid.effectiveDensity * gravity;
         double a = dP/L;
-        double loss = R * Q * pipe->fluid.effectiveDensity * gravity / L;
+        double loss = R * Q / L;
 
         double dQ = a-loss;
         double maxStep = 2.0 * abs(dP) / L;
@@ -4176,8 +4088,8 @@ void VRPipeSystem::computeHeadFlows(double dt) {
     };
 
     auto forceFlow = [&](VRPipeEndPtr e, const VRPipeSegmentPtr& pipe) {
-        double dH = pipe->hydraulicHead - e->hydraulicHead;
-        double flow = computeFlow(dH, pipe, true);
+        double dP = pipe->pressure - e->pressure + pipe->gravityPressure(*e);
+        double flow = computeFlow(dP, pipe, true);
         e->headFlow = flow;
         e->flowForce = (flow - e->flow)/dt;
     };
@@ -4188,19 +4100,18 @@ void VRPipeSystem::computeHeadFlows(double dt) {
         auto e2 = pipe->end2.lock();
 
         if (pipe->pressurized && e1->pressurized && e2->pressurized) {
-            double dH = e2->hydraulicHead - e1->hydraulicHead;
-            double flow = accellerateFlow(dH, pipe, e1->flow);
+            double dP = pipe->drivingPressure(*e2, *e1);
+            double flow = accellerateFlow(dP, pipe, e1->flow);
             e1->headFlow =  flow;
             e2->headFlow = -flow;
-            //cout << "accellerate dH " << dH << endl;
             continue;
         }
 
         if (pipe->pressurized) {
-            double dH1 = pipe->hydraulicHead - e1->hydraulicHead;
-            double dH2 = pipe->hydraulicHead - e2->hydraulicHead;
-            double flow1 = accellerateFlow(dH1, pipe, e1->flow, true);
-            double flow2 = accellerateFlow(dH2, pipe, e2->flow, true);
+            double dP1 = pipe->pressure - e1->pressure + pipe->gravityPressure(*e1);
+            double dP2 = pipe->pressure - e2->pressure + pipe->gravityPressure(*e2);
+            double flow1 = accellerateFlow(dP1, pipe, e1->flow, true);
+            double flow2 = accellerateFlow(dP2, pipe, e2->flow, true);
             e1->headFlow = flow1;
             e2->headFlow = flow2;
             e1->flowForce = (e1->headFlow - e1->flow)/dt;
@@ -4551,13 +4462,14 @@ void VRPipeSystem::computeMaxFlows(double dt) {
                         }
                     }
                 } else {
-                    if (e1->pressurized && e1->hydraulicHead > e2->hydraulicHead) {
+                    double dP = pipe->drivingPressure(*e1, *e2);
+                    if (e1->pressurized && dP > 0.0) {
                         if (e2->maxFlow > 0) {
                             clampFlow(e2, totalFlowIn, 10);
                             requestIteration(err, 2);
                         }
                     }
-                    if (e2->pressurized && e2->hydraulicHead > e1->hydraulicHead) {
+                    if (e2->pressurized && dP < 0.0) {
                         if (e1->maxFlow > 0) {
                             clampFlow(e1, totalFlowIn, 11);
                             requestIteration(err, 3);
@@ -4793,8 +4705,15 @@ void VRPipeSystem::updateLevels(double dt) {
             volDelta = (newLevel - tankLevel)*tankVolume;
             entity->set("level", toString(newLevel,12));
 
-            // update pressurized tank
-            if (!tankOpen) {
+            // Keep tank pressure referenced to the liquid surface, including when full.
+            if (!tankOpen && entity->getValue("pressurized", false) && !node->pipes.empty()) {
+                auto& port = node->pipes.front();
+                VRFluidComposition fluid;
+                fluid.fromEntity(entity->getEntity("fluid"));
+                double surface = workState.graph->getPosition(n.first)->pos()[1] + (newLevel-0.5)*tankHeight;
+                double p = port->pressure + fluid.effectiveDensity * gravity * (port->elevation() - surface);
+                entity->set("pressure", toString(p, 12));
+            } else if (!tankOpen && newLevel < 1.0) {
                 double oldVolume = (1.0-tankLevel)*tankVolume;
                 double tankPressure = entity->getValue("pressure", atmosphericPressure);
                 double initialGasVolume = entity->getValue("initialGasVolume", oldVolume); // avoid drift
@@ -5030,34 +4949,21 @@ void VRPipeSystem::updatePressurization(double dt) {
     }
 }
 
-void VRPipeSystem::updatePressures(double dt) {
+void VRPipeSystem::updateGauges(double dt) {
     auto& nodes = workState.nodes;
 
     for (auto& n : nodes) {
-        for (auto& e : n.second->pipes) {
-            auto pipe = e->pipe.lock();
-            double Pgauge = (e->hydraulicHead - e->height) * pipe->fluid.effectiveDensity * gravity;
-            e->pressure = Pgauge + atmosphericPressure;
-            /*if (n.first == 4)
-            cout << " updatePressure: " << n.first << " " << e
-                << " h: " << e->height
-                << " H: " << e->hydraulicHead
-                << " P: " << e->pressure
-                << " rho: " << pipe->fluid.effectiveDensity
-                << endl;*/
-        }
-
         if (n.second->userCb) {
             auto e = n.second->entity;
             if (e && e->is_a("Gauge")) {
                 auto te = e->getEntity("tank");
                 double maxPressure = e->getValue("maxPressure", 10*atmosphericPressure);
-                double pressure = e->getValue("pressure", 0.0) - atmosphericPressure;
+                double pressure = e->getValue("pressure", 0.0); // gauge reading
                 if (te && maxPressure > 1e-3) {
                     double pt = te->getValue("pressure", atmosphericPressure) - atmosphericPressure;
                     double indicator = pt/maxPressure;
                     if (abs(pt - pressure)>1e-3) {
-                        //cout << "updatePressures gauge " << pt << "/" << maxPressure << ", " << indicator << endl;
+                        //cout << "updateGauges gauge " << pt << "/" << maxPressure << ", " << indicator << endl;
                         e->set("pressure", toString(pt,12));
                         notifyNode(n.second->userCb, indicator);
                     }
@@ -5303,6 +5209,7 @@ void VRPipeSystem::updateThermalDependencies(double dt) {
     for (auto s : segments) {
         auto& pipe = s.second;
         pipe->fluid.updateThermalDependencies();
+        pipe->updateHeads();
     }
 }
 
@@ -5381,15 +5288,15 @@ double VRPipeSystem::simulate(double scale) {
         auto T1 = t1->stop();
         assignBoundaryPressures(dt, dT);
         auto T2 = t1->stop();
-        solveNodeHeads(dt); // 80%
+        solveNodePressures(dt); // 80%
         auto T3 = t1->stop();
-        computeHeadFlows(dt);
+        computePressureFlows(dt);
         auto T4 = t1->stop();
         computeMaxFlows(dt); // 15%
         auto T5 = t1->stop();
         updateLevels(dt);
         auto T6 = t1->stop();
-        updatePressures(dt);
+        updateGauges(dt);
         auto T7 = t1->stop();
         computeFlowMixing(dt); // 1%
         auto T8 = t1->stop();

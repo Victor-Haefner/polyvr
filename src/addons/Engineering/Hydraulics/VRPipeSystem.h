@@ -15,6 +15,8 @@
 using namespace std;
 OSG_BEGIN_NAMESPACE;
 
+constexpr double pipeAtmosphericPressure = 101325.0; // Pa
+
 class VRFluidComposition {
     public:
         struct ParticleBin {
@@ -72,7 +74,8 @@ class VRPipeEnd {
         double flowClamp = 0.0;
 
         // state parameters
-        double pressure = 0.0;
+        double pressure = pipeAtmosphericPressure; // absolute Pa
+        double elevation() const { return (height + heightMax) * 0.5; }
         double hydraulicHead = 0.0;
         bool pressurized = false;
         double flow = 0.0;
@@ -125,6 +128,7 @@ class VRPipeSegment {
         // state parameters
         double level = 0.0;
         double fluidLvl = 0.0;
+        double pressure = pipeAtmosphericPressure; // absolute Pa at the pipe center
         double hydraulicHead = 0.0;
         bool pressurized = false;
         double regime = 1.0; // 0 laminar, 1 turbulent
@@ -144,13 +148,22 @@ class VRPipeSegment {
         static VRPipeSegmentPtr create(int eID, double radius, double length, double level);
         VRPipeEndPtr otherEnd(VRPipeEndPtr e);
 
+        double elevation() const { return (fluidMin + fluidMax) * 0.5; }
+        double gravityPressure(const VRPipeEnd& end) const {
+            return fluid.effectiveDensity * gravity * (elevation() - end.elevation());
+        }
+        double drivingPressure(const VRPipeEnd& from, const VRPipeEnd& to) const {
+            return from.pressure - to.pressure + fluid.effectiveDensity * gravity * (from.elevation() - to.elevation());
+        }
+        void updateHeads();
         double computeRegime(double Q);
         void updateResistance(double friction);
         void setLevel(double lvl);
         void updateGeometry(GraphPtr graph, double friction);
 
         double fluidVolume();
-        double computeEffectiveResistance(const double& flow);
+        double computePressureResistance(const double& flow);
+        double computeEffectiveResistance(const double& flow); // head units for existing callers
 
         void toXML(XMLElementPtr n);
         void fromXML(XMLElementPtr n);
@@ -235,8 +248,7 @@ class VRPipeSystem : public VRTransform {
         atomic<double> simulationFPS = 0.0;
         bool debugVerbose = false;
         const double gravity = 9.81;
-        const double atmosphericPressure = 101325; // Pa at sea level (1 atm)
-        //double atmosphericPressure = 0.0; // set to 0 because its just a global offset
+        const double atmosphericPressure = pipeAtmosphericPressure;
 
         double defaultDensity = 1000.0; // kg / m3
         double defaultViscosity = 1e-3; // Pa.s at 20 C
@@ -276,15 +288,15 @@ class VRPipeSystem : public VRTransform {
         void updateNodePaths();
         void updateNodeChains();
         void assignBoundaryPressures(double dt, double dT);
-        void solveNodeHeads(double dt);
-        void computeHeadFlows(double dt);
+        void solveNodePressures(double dt);
+        void computePressureFlows(double dt);
         void computeMaxFlows(double dt);
         void updateLevels(double dt);
         void updatePressurization(double dt);
         void computeFlowMixing(double dt);
         void radiateHeat(double dt);
         void updateThermalDependencies(double dt);
-        void updatePressures(double dt);
+        void updateGauges(double dt);
         void updateRegimes(double dt);
 
 	public:
