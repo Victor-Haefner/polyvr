@@ -66,6 +66,8 @@ class VRPipeEnd {
 
         // solver
         int stateID = -1;
+        double conductance = 0.0; // half-pipe, m³/(s Pa)
+        double pressureOffset = 0.0; // gravity and previous momentum, Pa
         double headFlow = 0.0;
         double maxFlow = 0.0;
 
@@ -288,7 +290,7 @@ class VRPipeSystem : public VRTransform {
         void updateNodePaths();
         void updateNodeChains();
         void assignBoundaryPressures(double dt, double dT);
-        void solveNodePressures(double dt);
+        bool solveNodePressures(double dt);
         void computePressureFlows(double dt);
         void computeMaxFlows(double dt);
         void updateLevels(double dt);

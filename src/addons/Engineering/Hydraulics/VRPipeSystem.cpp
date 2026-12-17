@@ -2901,7 +2901,7 @@ class SparseMatrix {
         }
 };
 
-void VRPipeSystem::solveNodePressures(double dt) {
+bool VRPipeSystem::solveNodePressures(double dt) {
     auto& nodes = workState.nodes;
     auto& segments = workState.segments;
 
@@ -3640,11 +3640,7 @@ void VRPipeSystem::solveNodePressures(double dt) {
         solver.b[i] = pressure;
     };
 
-    // Positive flow leaves the pipe: Q = G * (pc - pe + rho*g*(zc - ze)).
-    auto conductance = [](const VRPipeSegmentPtr& pipe, const VRPipeEndPtr& e) {
-        return 2.0 / pipe->computePressureResistance(e->flow);
-    };
-
+    // Positive flow leaves the pipe: Q = G * (pc - pe + pressureOffset).
     auto addFlowBalance = [&](Solver& solver, const vector<VRPipeEndPtr>& ends,
                               double tankDensity = 0.0, double pumpGain = 0.0) {
         if (ends.empty()) return;
@@ -3652,11 +3648,11 @@ void VRPipeSystem::solveNodePressures(double dt) {
         int i = ref->stateID;
         for (auto& e : ends) {
             auto pipe = e->pipe.lock();
-            double G = conductance(pipe, e);
+            double G = e->conductance;
             int j = e->stateID;
             solver.A[i][j] += G;
             solver.A[i][pipe->stateID] -= G;
-            solver.b[i] += G * pipe->gravityPressure(*e);
+            solver.b[i] += G * e->pressureOffset;
 
             // Other ports share the reference pressure, adjusted for tank depth or pump gain.
             if (e == ref) continue;
@@ -3671,17 +3667,17 @@ void VRPipeSystem::solveNodePressures(double dt) {
         int i = e->stateID;
         solver.A[i][i] = 1.0;
         solver.A[i][pipe->stateID] = -1.0;
-        solver.b[i] = pipe->gravityPressure(*e);
+        solver.b[i] = e->pressureOffset;
     };
 
     auto addChamberFlow = [&](Solver& solver, const VRPipeEndPtr& e, int vID, double A) {
         addDeadEnd(solver, e);
-        solver.A[e->stateID][vID] = A / conductance(e->pipe.lock(), e);
+        solver.A[e->stateID][vID] = A / e->conductance;
     };
 
     auto addForcedEndFlow = [&](Solver& solver, const VRPipeEndPtr& e, double Q) {
         addDeadEnd(solver, e);
-        solver.b[e->stateID] += Q / conductance(e->pipe.lock(), e);
+        solver.b[e->stateID] += Q / e->conductance;
     };
 
     auto detectHydraulicIslands = [&](Solver& solver) {
@@ -3771,14 +3767,27 @@ void VRPipeSystem::solveNodePressures(double dt) {
         auto e1 = pipe->end1.lock();
         auto e2 = pipe->end2.lock();
 
+        // Backward Euler on each flooded half-pipe, with resistance frozen at the
+        // previous accepted flow. Keep the steady boundary model for free surfaces.
+        double inertia = 0.0;
+        if (pipe->pressurized && e1->pressurized && e2->pressurized) {
+            double area = pipe->area * max(pipe->level, 0.01);
+            inertia = 0.5 * pipe->fluid.effectiveDensity * pipe->length / (max(area, 1e-9) * dt);
+        }
+        for (auto& e : {e1, e2}) {
+            double resistance = 0.5 * pipe->computePressureResistance(e->flow);
+            e->conductance = 1.0 / (resistance + inertia);
+            e->pressureOffset = pipe->gravityPressure(*e) + inertia * e->flow;
+        }
+
         int p = pipe->stateID;
         if (pipe->pressurized) {
             solver.b[p] = pipe->imbalanceFluidFlow;
             for (auto& e : {e1, e2}) {
-                double G = conductance(pipe, e);
+                double G = e->conductance;
                 solver.A[p][p] += G;
                 solver.A[p][e->stateID] -= G;
-                solver.b[p] -= G * pipe->gravityPressure(*e);
+                solver.b[p] -= G * e->pressureOffset;
             }
         } else {
             setDirichlet(solver, p, pipe->pressure - atmosphericPressure);
@@ -3977,7 +3986,7 @@ void VRPipeSystem::solveNodePressures(double dt) {
     //bool ok = solveLinearSystem3(solver); // promising, but not good enough
     //if (!ok) solveLinearSystem(solver); // test as fallback
     auto T7 = timer->stop();
-    if (!ok) return;
+    if (!ok) return false;
     storePressures(solver.x);
     auto T8 = timer->stop();
 
@@ -4027,6 +4036,7 @@ void VRPipeSystem::solveNodePressures(double dt) {
             << ", " << int((T8-T7)/T9*100.0)
             << ", " << int((T9-T8)/T9*100.0)
             << endl;*/
+    return true;
 }
 
 void VRPipeSystem::computePressureFlows(double dt) {
@@ -4100,10 +4110,11 @@ void VRPipeSystem::computePressureFlows(double dt) {
         auto e2 = pipe->end2.lock();
 
         if (pipe->pressurized && e1->pressurized && e2->pressurized) {
-            double dP = pipe->drivingPressure(*e2, *e1);
-            double flow = accellerateFlow(dP, pipe, e1->flow);
-            e1->headFlow =  flow;
-            e2->headFlow = -flow;
+            // Recover both flows from the assembled law, including volume imbalance.
+            for (auto& e : {e1, e2}) {
+                e->headFlow = e->conductance * (pipe->pressure - e->pressure + e->pressureOffset);
+                e->flowForce = (e->headFlow - e->flow)/dt;
+            }
             continue;
         }
 
@@ -4144,6 +4155,8 @@ void VRPipeSystem::computePressureFlows(double dt) {
                 for (auto& e1 : ends) {
                     auto p = e1->pipe.lock();
                     auto e2 = p->otherEnd(e1);
+                    // Flooded pipes already include this source in the pressure solve.
+                    if (p->pressurized && e1->pressurized && e2->pressurized) continue;
                     e1->headFlow = -Q;
                     e2->headFlow =  Q;
                 }
@@ -5288,7 +5301,7 @@ double VRPipeSystem::simulate(double scale) {
         auto T1 = t1->stop();
         assignBoundaryPressures(dt, dT);
         auto T2 = t1->stop();
-        solveNodePressures(dt); // 80%
+        if (!solveNodePressures(dt)) return i * dt; // Only advance completed substeps.
         auto T3 = t1->stop();
         computePressureFlows(dt);
         auto T4 = t1->stop();
