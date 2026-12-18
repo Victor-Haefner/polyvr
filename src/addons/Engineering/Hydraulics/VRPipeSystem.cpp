@@ -876,11 +876,13 @@ void VRPipeSystem::prepareWorkState(bool full) {
     // Python can edit graph and ontology objects directly between ticks.
     workState.graph->getNodes() = mainState.graph->getNodes();
     workState.graph->getEdges() = mainState.graph->getEdges();
-    workState.ontology = mainState.ontology->createSimulationSnapshot();
+    auto ontology = mainState.ontology->refreshSimulationSnapshot(workState.ontology);
+    bool rebind = ontology != workState.ontology;
+    workState.ontology = ontology;
 
     auto& movedSegments = simulationThread->movedSegments;
     if (!full) {
-        for (auto& entry : workState.nodes) {
+        if (rebind) for (auto& entry : workState.nodes) {
             const auto& source = mainState.nodes.at(entry.first);
             entry.second->entity = workState.ontology->getEntity(source->entity->ID);
         }

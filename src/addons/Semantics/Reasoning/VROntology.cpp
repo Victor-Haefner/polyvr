@@ -285,6 +285,65 @@ VROntologyPtr VROntology::createSimulationSnapshot() const {
     return snapshot;
 }
 
+VROntologyPtr VROntology::refreshSimulationSnapshot(VROntologyPtr snapshot) const {
+    // Only reuse a private simulation snapshot with the same schema and name bindings.
+    if (!snapshot || snapshot.get() == this || snapshot->snapshotConcepts.empty()
+        || entities.size() != snapshot->entities.size() || concepts.size() != snapshot->concepts.size()
+        || concepts.size() != snapshot->snapshotConcepts.size()
+        || !properties.empty() || !snapshot->properties.empty()) return createSimulationSnapshot();
+
+    auto sameConcepts = [](const vector<VRConceptPtr>& a, const vector<VRConceptPtr>& b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i) if (a[i]->ID != b[i]->ID) return false;
+        return true;
+    };
+    auto sameProperties = [](const vector<VRPropertyPtr>& a, const vector<VRPropertyPtr>& b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i) {
+            if (a[i]->ID != b[i]->ID || a[i]->getBaseName() != b[i]->getBaseName()
+                || a[i]->getType() != b[i]->getType() || a[i]->getValue() != b[i]->getValue()
+                || a[i]->getParents() != b[i]->getParents()) return false;
+        }
+        return true;
+    };
+    for (const auto& entry : concepts) {
+        auto src = entry.second.lock();
+        auto it = snapshot->concepts.find(entry.first);
+        if (!src || it == snapshot->concepts.end()) return createSimulationSnapshot();
+        auto dst = it->second.lock();
+        if (!dst || src->ID != dst->ID || src->getName() != dst->getName()
+            || !sameConcepts(src->getParents(), dst->getParents())
+            || !sameProperties(src->getLocalProperties(), dst->getLocalProperties())
+            || !sameProperties(src->getAnnotations(), dst->getAnnotations())) return createSimulationSnapshot();
+    }
+    // Match createSimulationSnapshot(): ignore stale aliases left by remEntity().
+    size_t names = 0;
+    for (const auto& alias : entitiesByName) {
+        if (!alias.second || !entities.count(alias.second->ID)) continue;
+        auto dst = snapshot->entitiesByName.find(alias.first);
+        if (dst == snapshot->entitiesByName.end() || dst->second->ID != alias.second->ID)
+            return createSimulationSnapshot();
+        ++names;
+    }
+    auto target = snapshot->entities.begin();
+    for (const auto& entry : entities) {
+        const auto& src = entry.second;
+        const auto& dst = target->second;
+        if (entry.first != target->first || src->ID != dst->ID || src->getName() != dst->getName()
+            || !sameConcepts(src->getConcepts(), dst->getConcepts())) return createSimulationSnapshot();
+        if (!entitiesByName.count(src->getName())) ++names;
+        ++target;
+    }
+    if (names != snapshot->entitiesByName.size()) return createSimulationSnapshot();
+
+    target = snapshot->entities.begin();
+    for (const auto& entry : entities) {
+        target->second->syncSimulationProperties(*entry.second);
+        ++target;
+    }
+    return snapshot;
+}
+
 vector<VROntologyRulePtr> VROntology::getRules() {
     vector<VROntologyRulePtr> res;
     for (auto r : rules) res.push_back(r.second);

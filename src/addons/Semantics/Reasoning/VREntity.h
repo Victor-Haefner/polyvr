@@ -47,6 +47,8 @@ class VREntity : public std::enable_shared_from_this<VREntity>, public VROntoID,
         string getConceptList();
         map<string, map<int, VRPropertyPtr> > getProperties();
 
+        void syncSimulationProperties(const VREntity& source);
+
         void setSGObject(VRObjectPtr o);
         VRObjectPtr getSGObject();
 

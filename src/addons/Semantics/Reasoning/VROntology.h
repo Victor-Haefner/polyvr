@@ -47,6 +47,7 @@ class VROntology : public std::enable_shared_from_this<VROntology>, public VRNam
         void merge(VROntologyPtr o);
         VROntologyPtr copy();
         VROntologyPtr createSimulationSnapshot() const; // without reasoning rules or callbacks
+        VROntologyPtr refreshSimulationSnapshot(VROntologyPtr snapshot) const;
         void addModule(VROntologyPtr onto);
         void addModule(string mod);
         void loadModule(string path);

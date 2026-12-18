@@ -41,6 +41,30 @@ VREntityPtr VREntity::create(string name, VROntologyPtr o, VRConceptPtr c) { ret
 
 VREntityPtr VREntity::ptr() { return shared_from_this(); }
 
+void VREntity::syncSimulationProperties(const VREntity& source) {
+    // Drop worker-only defaults and removed values, preserving sparse property indices.
+    for (auto it = properties.begin(); it != properties.end();) {
+        if (!source.properties.count(it->first)) it = properties.erase(it);
+        else ++it;
+    }
+    for (const auto& group : source.properties) {
+        auto& values = properties[group.first];
+        for (auto it = values.begin(); it != values.end();) {
+            if (!group.second.count(it->first)) it = values.erase(it);
+            else ++it;
+        }
+        for (const auto& item : group.second) {
+            const auto& src = item.second;
+            auto& dst = values[item.first];
+            if (!src) dst.reset();
+            else if (!dst || dst->ID != src->ID || dst->getBaseName() != src->getBaseName()
+                     || dst->getType() != src->getType() || dst->getParents() != src->getParents()) {
+                dst = src->clone();
+            } else if (dst->getValue() != src->getValue()) dst->setValue(src->getValue());
+        }
+    }
+}
+
 void VREntity::setSGObject(VRObjectPtr o) { sgObject = o; }
 VRObjectPtr VREntity::getSGObject() { return sgObject.lock(); }
 
