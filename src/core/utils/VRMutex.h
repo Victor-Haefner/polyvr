@@ -19,10 +19,16 @@ class VRMutex {
 class VRLock {
     private:
         InnerMutex* mutex = 0;
+        bool locked = false;
 
     public:
         VRLock(VRMutex& m);
+        VRLock(const VRLock&) = delete;
+        VRLock& operator=(const VRLock&) = delete;
         ~VRLock();
+
+        void lock();
+        void unlock();
 };
 
 }
