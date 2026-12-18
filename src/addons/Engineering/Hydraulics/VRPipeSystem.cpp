@@ -22,7 +22,7 @@
 #ifndef WASM
 #include <chrono>
 #include <condition_variable>
-#include <set>
+#include <tuple>
 #include "core/scene/VRSceneManager.h"
 #include "core/setup/devices/VRSignal.h"
 #include "core/utils/Thread.h"
@@ -655,11 +655,15 @@ static void copyPipeState(const VRPipeSegmentPtr& source, const VRPipeSegmentPtr
     end2->pipe = pipe;
 }
 
-void VRPipeSystem::publishWorkState() {
-    const auto workEntities = workState.ontology->getEntities("");
+void VRPipeSystem::publishWorkState(const VRPipeState& result) {
+    const auto workEntities = result.ontology->getEntities("");
     map<string, string> renamedParticles;
     for (const auto& source : workEntities) {
-        if (mainState.ontology->getEntity(source->ID)) continue;
+        if (auto existing = mainState.ontology->getEntity(source->ID)) {
+            if (existing->getName() != source->getName())
+                renamedParticles[source->getName()] = existing->getName();
+            continue;
+        }
         auto particle = VREntity::create(source->getName(), mainState.ontology);
         particle->ID = source->ID;
         for (const auto& workerConcept : source->getConcepts()) {
@@ -696,29 +700,79 @@ void VRPipeSystem::publishWorkState() {
             }
         }
     }
-    mainState.nodeChains = workState.nodeChains;
-    for (const auto& entry : workState.nodes) {
+    mainState.nodeChains = result.nodeChains;
+    for (const auto& entry : result.nodes) {
         auto& node = mainState.nodes.at(entry.first);
         node->chainID = entry.second->chainID;
         node->chainGrpID = entry.second->chainGrpID;
     }
-    for (const auto& entry : workState.segments) {
+    for (const auto& entry : result.segments) {
         const auto& source = entry.second;
         auto& pipe = mainState.segments.at(entry.first);
         copyPipeState(source, pipe);
     }
-    for (size_t i = 0; i < workState.environments.size(); ++i) {
-        mainState.environments[i]->temperature = workState.environments[i]->temperature;
+    for (size_t i = 0; i < result.environments.size(); ++i) {
+        mainState.environments[i]->temperature = result.environments[i]->temperature;
     }
 }
+
+static void copySimulationState(const VRPipeState& sourceState, VRPipeState& target, bool full) {
+    full = full || !target.graph;
+    if (full) {
+        target = VRPipeState();
+        target.graph = Graph::create();
+    }
+
+    target.graph->getNodes() = sourceState.graph->getNodes();
+    target.graph->getEdges() = sourceState.graph->getEdges();
+    auto ontology = sourceState.ontology->refreshSimulationSnapshot(target.ontology);
+    bool rebind = ontology != target.ontology;
+    target.ontology = ontology;
+
+    target.nodeChains = sourceState.nodeChains;
+    if (!full) {
+        for (auto& entry : target.nodes) {
+            const auto& source = sourceState.nodes.at(entry.first);
+            if (rebind) entry.second->entity = target.ontology->getEntity(source->entity->ID);
+            entry.second->chainID = source->chainID;
+            entry.second->chainGrpID = source->chainGrpID;
+        }
+        for (auto& entry : target.segments) copyPipeState(sourceState.segments.at(entry.first), entry.second);
+        for (size_t i = 0; i < target.environments.size(); ++i)
+            target.environments[i]->temperature = sourceState.environments[i]->temperature;
+        return;
+    }
+
+    for (const auto& material : sourceState.materials) target.materials.push_back(make_shared<VRPipeState::Material>(*material));
+    for (const auto& environment : sourceState.environments) target.environments.push_back(make_shared<VRPipeState::Environment>(*environment));
+    for (const auto& entry : sourceState.segments) target.segments[entry.first] = make_shared<VRPipeSegment>(*entry.second);
+    for (const auto& entry : sourceState.nodes) {
+        const auto& source = entry.second;
+        auto node = make_shared<VRPipeNode>(*source);
+        node->entity = target.ontology->getEntity(source->entity->ID);
+        node->pipes.clear();
+        node->endGroups.clear();
+        for (const auto& sourceEnd : source->pipes) {
+            auto sourcePipe = sourceEnd->pipe.lock();
+            if (!sourcePipe) continue;
+            auto& pipe = target.segments.at(sourcePipe->eID);
+            auto end = make_shared<VRPipeEnd>(*sourceEnd);
+            end->pipe = pipe;
+            if (sourcePipe->end1.lock() == sourceEnd) pipe->end1 = end;
+            else pipe->end2 = end;
+            node->pipes.push_back(end);
+        }
+        target.nodes[entry.first] = node;
+    }
+}
+
 struct VRPipeSystem::SimulationThread {
-    enum class Tick { Idle, Ready, Running, Complete };
-    using Notifications = vector<pair<VRAnimCbPtr, double>>;
+    using Notifications = map<VRAnimCbPtr, double>;
 
     struct PoseEdit {
         int node;
         PosePtr pose;
-        int frame;
+        decltype(VRGlobals::CURRENT_FRAME) frame;
     };
 
     VRPipeSystem& system;
@@ -727,20 +781,94 @@ struct VRPipeSystem::SimulationThread {
     std::condition_variable_any wake;
     bool stopping = false;
     int tID = -1;
-    Tick tick = Tick::Idle;
+    // The worker alone advances workState. The scene only reads the last completed
+    // snapshot under modelMutex, even while the next solve is running.
+    VRPipeState result;
+    bool initialized = false;
+    bool running = false;
+    bool editing = false;
+    bool available = false;
+    bool meshChanged = false;
     unsigned long long revision = 0;
     double simulatedTime = 0.0;
     VRTimer fpsTimer;
-    VRTimer cycleTimer;
     int completedTicks = 0;
     decltype(VRGlobals::CURRENT_FRAME) lastSyncFrame = -1;
-    Notifications pendingNotifications;
+    Notifications pendingNotifications, completedNotifications;
     vector<VRUpdateCbPtr> pendingEdits;
     vector<PoseEdit> poseEdits;
-    std::set<int> movedSegments;
 
-    SimulationThread(VRPipeSystem& system) : system(system) {
-        cycleTimer.start("untilSubmit");
+    // Scene entities are also editable directly from Python. Only pass changed
+    // values to the worker, never an old frame's entire hydraulic state.
+    using Slot = tuple<int, string, int>;
+    using Values = map<Slot, string>;
+    Values sceneValues, inputs;
+    map<int, string> sceneNames;
+    map<int, Pose> scenePoses;
+
+    SimulationThread(VRPipeSystem& system) : system(system) {}
+
+    void readSceneInputs(bool baseline) {
+        auto entities = system.mainState.ontology->getEntities("");
+        if (baseline) {
+            sceneNames.clear();
+            sceneValues.clear();
+        } else if (sceneNames.size() != entities.size()) {
+            ++system.modelRevision;
+            return;
+        }
+
+        size_t count = 0;
+        for (const auto& entity : entities) {
+            if (baseline) sceneNames[entity->ID] = entity->getName();
+            else {
+                auto name = sceneNames.find(entity->ID);
+                if (name == sceneNames.end() || name->second != entity->getName()) {
+                    ++system.modelRevision;
+                    return;
+                }
+            }
+            for (const auto& group : entity->getProperties()) {
+                for (const auto& item : group.second) {
+                    if (!item.second) continue;
+                    ++count;
+                    Slot key(entity->ID, group.first, item.first);
+                    auto value = item.second->getValue();
+                    auto old = sceneValues.find(key);
+                    if (old != sceneValues.end() && old->second == value) continue;
+                    sceneValues[key] = value;
+                    if (!baseline) inputs[key] = value;
+                }
+            }
+        }
+        if (count != sceneValues.size()) ++system.modelRevision; // removed properties
+
+        // Also pick up edits through getGraph() that bypass setNodePose().
+        for (const auto& entry : system.mainState.graph->getNodes()) {
+            auto& pose = scenePoses[entry.first];
+            if (baseline) pose = entry.second.p;
+            else if (pose != entry.second.p) {
+                pose = entry.second.p;
+                poseEdits.push_back({entry.first, pose.copy(), VRGlobals::CURRENT_FRAME});
+            }
+        }
+    }
+
+    void applyInputs(VRPipeState& state) {
+        for (const auto& item : inputs) {
+            const auto& [id, name, index] = item.first;
+            if (auto entity = state.ontology->getEntity(id)) entity->set(name, item.second, index);
+        }
+        for (const auto& edit : poseEdits)
+            system.applyNodePose(state, edit.node, edit.pose, edit.frame);
+    }
+
+    // Called with modelMutex held and the solver idle.
+    void consumeInputs() {
+        applyInputs(system.workState);
+        if (available) applyInputs(result);
+        inputs.clear();
+        poseEdits.clear();
     }
 
     void start() {
@@ -764,32 +892,46 @@ struct VRPipeSystem::SimulationThread {
     }
 
     void run(const VRThreadPtr& thread) {
-        if (!thread->control_flag) return;
-
-        double scale = 0.0;
-        bool runTick = false;
+        double scale;
+        VRTimer timer;
         {
             VRLock lock(*system.modelMutex);
-            // Scene-wide shutdown only clears control_flag. Bound the wait for that case.
+            // Scene-wide shutdown clears control_flag without notifying us.
+            auto ready = [&]() {
+                return initialized && revision == system.modelRevision && !editing && pendingEdits.empty();
+            };
             wake.wait_for(lock, std::chrono::milliseconds(100), [&]() {
-                return (tick == Tick::Ready && system.timeScale >= 1e-5) || stopping || !thread->control_flag;
+                return stopping || !thread->control_flag || (ready() && system.timeScale >= 1e-5);
             });
             if (stopping || !thread->control_flag) return;
             scale = system.timeScale;
-            if (tick == Tick::Ready && scale >= 1e-5) {
-                tick = Tick::Running;
-                cycleTimer.toggle("workerWait", "simulate");
-                runTick = true;
+            if (!ready() || scale < 1e-5) {
+                system.simulationFPS = 0;
+                fpsTimer.reset();
+                completedTicks = 0;
+                return;
             }
+            timer.reset();
+            consumeInputs();
+            running = true;
         }
-        if (runTick) {
-            double elapsed = system.simulate(scale);
-            cycleTimer.toggle("simulate", "lock");
+
+        system.workMeshChanged = false;
+        double elapsed = system.simulate(scale);
+        double solved = timer.stop();
+        {
             VRLock lock(*system.modelMutex);
-            cycleTimer.toggle("lock", "awaitSync");
-            simulatedTime = elapsed;
-            tick = Tick::Complete;
-            ++completedTicks;
+            running = false;
+            if (revision == system.modelRevision) {
+                copySimulationState(system.workState, result, false);
+                simulatedTime += elapsed;
+                meshChanged |= system.workMeshChanged;
+                for (const auto& value : pendingNotifications)
+                    completedNotifications[value.first] = value.second;
+                available = true;
+                ++completedTicks;
+            }
+            pendingNotifications.clear();
         }
         const double elapsedMs = fpsTimer.stop();
         if (elapsedMs >= 1000.0) {
@@ -797,6 +939,9 @@ struct VRPipeSystem::SimulationThread {
             completedTicks = 0;
             fpsTimer.reset();
         }
+        double snapshot = timer.stop() - solved;
+        cout << "VRPipeSystem ms simulate=" << solved << " snapshot=" << snapshot << '\n';
+        doFrameSleep(timer.stop(), 60);
     }
 
     Notifications syncFrame(vector<VRUpdateCbPtr>& edits, bool& canSubmit) {
@@ -805,116 +950,59 @@ struct VRPipeSystem::SimulationThread {
         const auto frame = VRGlobals::CURRENT_FRAME;
         if (lastSyncFrame == frame) return notifications;
         lastSyncFrame = frame;
+        canSubmit = true;
 
-        if (tick == Tick::Complete) {
-            cycleTimer.toggle("awaitSync", "publish");
-            // An edit during the solve takes precedence over that tick's results.
-            const bool publish = revision == system.modelRevision;
-            tick = Tick::Idle;
-            if (publish) {
-                // Restore the geometry the result was computed against, then reapply
-                // the scene's moves using the newly solved fill levels.
-                for (const auto& edit : poseEdits) {
-                    system.mainState.graph->getNode(edit.node).p = system.workState.graph->getNode(edit.node).p;
-                }
-                system.publishWorkState();
-                for (const auto& edit : poseEdits) system.applyNodePose(edit.node, edit.pose, edit.frame);
-                if (system.workMeshChanged) system.rebuildMesh = true;
-                system.simTime += simulatedTime;
-                notifications.swap(pendingNotifications);
-            }
-            poseEdits.clear();
-            pendingNotifications.clear();
-            cycleTimer.stop("publish");
-            cout << "VRPipeSystem ms total=" << cycleTimer.stop();
-            for (auto name : {"untilSubmit", "prepare", "workerWait", "simulate", "lock", "awaitSync", "publish"})
-                cout << " " << name << "=" << cycleTimer.get(name);
-            cout << '\n';
-            cycleTimer.reset();
-            cycleTimer.start("untilSubmit");
+        if (available && revision == system.modelRevision) readSceneInputs(false);
+        if (available && revision == system.modelRevision) {
+            // Preserve scene changes newer than this result. They are also applied
+            // to the worker at the next tick boundary.
+            applyInputs(result);
+            system.publishWorkState(result);
+            if (meshChanged) system.rebuildMesh = true;
+            system.simTime += simulatedTime;
+            simulatedTime = 0.0;
+            meshChanged = false;
+            notifications.swap(completedNotifications);
+            available = false;
+            readSceneInputs(true);
         }
-        if (tick == Tick::Ready && (revision != system.modelRevision || system.timeScale < 1e-5)) {
-            cycleTimer.toggle("workerWait", "untilSubmit");
-            tick = Tick::Idle;
-            poseEdits.clear();
+        // Explicit queueEdit callbacks run between ticks on the scene thread.
+        if (!running && !pendingEdits.empty()) {
+            editing = true;
+            edits.swap(pendingEdits);
         }
-        canSubmit = tick == Tick::Idle;
-        if (canSubmit) edits.swap(pendingEdits);
         return notifications;
     }
 
     void submit() {
-        // Include edits queued by notifications and later scene update callbacks.
-        vector<VRUpdateCbPtr> edits;
-        {
-            VRLock lock(*system.modelMutex);
-            if (tick != Tick::Idle) return;
-            edits.swap(pendingEdits);
-        }
-        for (const auto& edit : edits) (*edit)();
-
         VRLock lock(*system.modelMutex);
-        if (tick != Tick::Idle || system.timeScale < 1e-5) return;
-        cycleTimer.toggle("untilSubmit", "prepare");
-        system.prepareWorkState(revision != system.modelRevision);
-        cycleTimer.toggle("prepare", "workerWait");
-        system.workMeshChanged = false;
-        revision = system.modelRevision;
-        tick = Tick::Ready;
+        editing = false;
+        if (initialized && revision == system.modelRevision) readSceneInputs(false);
+        if (!initialized || revision != system.modelRevision) {
+            // A structural edit invalidates in-flight results. Never replace the
+            // worker's objects until it has left simulate().
+            if (running) return;
+            system.prepareWorkState(true);
+            result = VRPipeState();
+            available = meshChanged = false;
+            simulatedTime = 0.0;
+            completedNotifications.clear();
+            inputs.clear();
+            poseEdits.clear();
+            scenePoses.clear();
+            readSceneInputs(true);
+            revision = system.modelRevision;
+            initialized = true;
+        } else if (!running && system.timeScale < 1e-5) {
+            consumeInputs(); // do not accumulate pose edits while paused
+        }
         lock.unlock();
         wake.notify_one();
     }
 };
 
 void VRPipeSystem::prepareWorkState(bool full) {
-    full = full || !workState.graph;
-    if (full) {
-        workState = VRPipeState();
-        workState.graph = Graph::create();
-    }
-
-    // Python can edit graph and ontology objects directly between ticks.
-    workState.graph->getNodes() = mainState.graph->getNodes();
-    workState.graph->getEdges() = mainState.graph->getEdges();
-    auto ontology = mainState.ontology->refreshSimulationSnapshot(workState.ontology);
-    bool rebind = ontology != workState.ontology;
-    workState.ontology = ontology;
-
-    auto& movedSegments = simulationThread->movedSegments;
-    if (!full) {
-        if (rebind) for (auto& entry : workState.nodes) {
-            const auto& source = mainState.nodes.at(entry.first);
-            entry.second->entity = workState.ontology->getEntity(source->entity->ID);
-        }
-        // Main already accounted for volume changes, including replayed poses.
-        for (int id : movedSegments) copyPipeState(mainState.segments.at(id), workState.segments.at(id));
-        movedSegments.clear();
-        return;
-    }
-
-    movedSegments.clear();
-    workState.nodeChains = mainState.nodeChains;
-    for (const auto& material : mainState.materials) workState.materials.push_back(make_shared<VRPipeState::Material>(*material));
-    for (const auto& environment : mainState.environments) workState.environments.push_back(make_shared<VRPipeState::Environment>(*environment));
-    for (const auto& entry : mainState.segments) workState.segments[entry.first] = make_shared<VRPipeSegment>(*entry.second);
-    for (const auto& entry : mainState.nodes) {
-        const auto& source = entry.second;
-        auto node = make_shared<VRPipeNode>(*source);
-        node->entity = workState.ontology->getEntity(source->entity->ID);
-        node->pipes.clear();
-        node->endGroups.clear();
-        for (const auto& sourceEnd : source->pipes) {
-            auto sourcePipe = sourceEnd->pipe.lock();
-            if (!sourcePipe) continue;
-            auto& pipe = workState.segments.at(sourcePipe->eID);
-            auto end = make_shared<VRPipeEnd>(*sourceEnd);
-            end->pipe = pipe;
-            if (sourcePipe->end1.lock() == sourceEnd) pipe->end1 = end;
-            else pipe->end2 = end;
-            node->pipes.push_back(end);
-        }
-        workState.nodes[entry.first] = node;
-    }
+    copySimulationState(mainState, workState, full);
 }
 
 #else
@@ -1363,22 +1451,20 @@ void VRPipeSystem::setNodePose(int nID, PosePtr p) {
     if (!p || !graph->hasNode(nID) || graph->getNode(nID).p == *p) return;
     const auto frame = VRGlobals::CURRENT_FRAME;
 #ifndef WASM
-    if (doThread && simulationThread && simulationThread->tick != SimulationThread::Tick::Idle) {
+    if (doThread && simulationThread && simulationThread->initialized) {
         simulationThread->poseEdits.push_back({nID, p->copy(), frame});
+        simulationThread->scenePoses[nID] = *p;
     }
 #endif
-    applyNodePose(nID, p, frame);
+    applyNodePose(mainState, nID, p, frame);
 }
 
-void VRPipeSystem::applyNodePose(int nID, PosePtr p, int frame) {
-    auto& graph = mainState.graph;
-    auto& segments = mainState.segments;
-    auto& materials = mainState.materials;
+void VRPipeSystem::applyNodePose(VRPipeState& state, int nID, PosePtr p, int frame) {
+    auto& graph = state.graph;
+    auto& segments = state.segments;
+    auto& materials = state.materials;
 
     auto handlePipe = [&](int eID, int movedEnd) {
-#ifndef WASM
-        if (doThread && simulationThread) simulationThread->movedSegments.insert(eID);
-#endif
         auto pipe = segments[eID];
         auto mat = materials[pipe->materialID];
         double V0 = pipe->volume;
@@ -1426,7 +1512,7 @@ void VRPipeSystem::applyNodePose(int nID, PosePtr p, int frame) {
     graph->setPosition(nID, p);
     for (auto e : graph->getInEdges(nID)  ) handlePipe(e.ID, 1);
     for (auto e : graph->getOutEdges(nID) ) handlePipe(e.ID, 0);
-    rebuildMesh = true;
+    if (&state == &mainState) rebuildMesh = true;
 }
 
 int VRPipeSystem::insertSegment(int nID, int sID, float radius) {
@@ -5341,7 +5427,7 @@ void VRPipeSystem::update() {
 void VRPipeSystem::notifyNode(const VRAnimCbPtr& callback, double value) {
 #ifndef WASM
     if (doThread) {
-        simulationThread->pendingNotifications.emplace_back(callback, value);
+        simulationThread->pendingNotifications[callback] = value;
     } else {
 #endif
         (*callback)(value);

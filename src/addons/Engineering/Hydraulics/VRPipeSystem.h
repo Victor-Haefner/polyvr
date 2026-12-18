@@ -263,8 +263,8 @@ class VRPipeSystem : public VRTransform {
         bool workMeshChanged = false;
 
         void prepareWorkState(bool full = false);
-        void publishWorkState();
-        void applyNodePose(int nID, PosePtr p, int frame);
+        void publishWorkState(const VRPipeState& result);
+        void applyNodePose(VRPipeState& state, int nID, PosePtr p, int frame);
 
         void initOntology();
 
