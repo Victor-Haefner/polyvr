@@ -20,6 +20,8 @@
 #include <array>
 
 #ifndef WASM
+#include <chrono>
+#include <condition_variable>
 #include "core/scene/VRSceneManager.h"
 #include "core/setup/devices/VRSignal.h"
 #include "core/utils/Thread.h"
@@ -746,6 +748,9 @@ struct VRPipeSystem::SimulationThread {
 
     VRPipeSystem& system;
     VRThreadCbPtr worker;
+    VRUpdateCbPtr submitJob;
+    std::condition_variable_any wake;
+    bool stopping = false;
     int tID = -1;
     Tick tick = Tick::Idle;
     unsigned long long revision = 0;
@@ -754,7 +759,6 @@ struct VRPipeSystem::SimulationThread {
     VRTimer cycleTimer;
     int completedTicks = 0;
     decltype(VRGlobals::CURRENT_FRAME) lastSyncFrame = -1;
-    decltype(VRGlobals::CURRENT_FRAME) lastPublishFrame = -1;
     Notifications pendingNotifications;
     vector<VRUpdateCbPtr> pendingEdits;
     vector<PoseEdit> poseEdits;
@@ -764,12 +768,21 @@ struct VRPipeSystem::SimulationThread {
     }
 
     void start() {
+        VRPipeSystemWeakPtr owner = system.ptr();
+        submitJob = VRUpdateCb::create("submit pipe simulation", [owner]() {
+            if (auto pipe = owner.lock()) pipe->simulationThread->submit();
+        });
         worker = VRThreadCb::create("pipe simulation", [this](VRThreadWeakPtr thread) { run(thread.lock()); });
         auto scene = VRScene::getCurrent();
         tID = scene->initThread(worker, "pipe simulation", true);
     }
 
     void stop() {
+        {
+            VRLock lock(*system.modelMutex);
+            stopping = true;
+        }
+        wake.notify_one();
         auto scene = VRScene::getCurrent();
         if (scene) scene->stopThread(tID, -1);
     }
@@ -777,12 +790,16 @@ struct VRPipeSystem::SimulationThread {
     void run(const VRThreadPtr& thread) {
         if (!thread->control_flag) return;
 
-        VRTimer timer;
-        const double scale = system.timeScale;
+        double scale = 0.0;
         bool runTick = false;
         {
             VRLock lock(*system.modelMutex);
-            if (!thread->control_flag) return;
+            // Scene-wide shutdown only clears control_flag. Bound the wait for that case.
+            wake.wait_for(lock, std::chrono::milliseconds(100), [&]() {
+                return (tick == Tick::Ready && system.timeScale >= 1e-5) || stopping || !thread->control_flag;
+            });
+            if (stopping || !thread->control_flag) return;
+            scale = system.timeScale;
             if (tick == Tick::Ready && scale >= 1e-5) {
                 tick = Tick::Running;
                 cycleTimer.toggle("workerWait", "simulate");
@@ -804,10 +821,9 @@ struct VRPipeSystem::SimulationThread {
             completedTicks = 0;
             fpsTimer.reset();
         }
-        doFrameSleep(timer.stop(), 60);
     }
 
-    Notifications syncFrame(vector<VRUpdateCbPtr>& edits) {
+    Notifications syncFrame(vector<VRUpdateCbPtr>& edits, bool& canSubmit) {
         Notifications notifications;
         VRLock lock(*system.modelMutex);
         const auto frame = VRGlobals::CURRENT_FRAME;
@@ -830,7 +846,6 @@ struct VRPipeSystem::SimulationThread {
                 if (system.workMeshChanged) system.rebuildMesh = true;
                 system.simTime += simulatedTime;
                 notifications.swap(pendingNotifications);
-                lastPublishFrame = frame;
             }
             poseEdits.clear();
             pendingNotifications.clear();
@@ -847,20 +862,31 @@ struct VRPipeSystem::SimulationThread {
             tick = Tick::Idle;
             poseEdits.clear();
         }
-        if (tick == Tick::Idle) edits.swap(pendingEdits);
+        canSubmit = tick == Tick::Idle;
+        if (canSubmit) edits.swap(pendingEdits);
         return notifications;
     }
 
     void submit() {
+        // Include edits queued by notifications and later scene update callbacks.
+        vector<VRUpdateCbPtr> edits;
+        {
+            VRLock lock(*system.modelMutex);
+            if (tick != Tick::Idle) return;
+            edits.swap(pendingEdits);
+        }
+        for (const auto& edit : edits) (*edit)();
+
         VRLock lock(*system.modelMutex);
-        // Scene callbacks can use the published time and flows before the next snapshot.
-        if (tick != Tick::Idle || lastPublishFrame == VRGlobals::CURRENT_FRAME || system.timeScale < 1e-5) return;
+        if (tick != Tick::Idle || system.timeScale < 1e-5) return;
         cycleTimer.toggle("untilSubmit", "prepare");
         system.prepareWorkState();
         cycleTimer.toggle("prepare", "workerWait");
         system.workMeshChanged = false;
         revision = system.modelRevision;
         tick = Tick::Ready;
+        lock.unlock();
+        wake.notify_one();
     }
 };
 #else
@@ -5254,12 +5280,17 @@ void VRPipeSystem::update() {
         }
 
         vector<VRUpdateCbPtr> edits;
-        auto notifications = simulationThread->syncFrame(edits);
+        bool canSubmit = false;
+        auto notifications = simulationThread->syncFrame(edits, canSubmit);
         for (const auto& edit : edits) (*edit)();
-        simulationThread->submit();
         if (startWorker) simulationThread->start();
         updateVisual();
+        auto job = simulationThread->submitJob;
         for (const auto& notification : notifications) (*notification.first)(notification.second);
+        // Scene jobs run after update callbacks, still in this frame.
+        if (canSubmit) {
+            if (auto scene = VRScene::getCurrent()) scene->queueJob(job, 0, 0, false);
+        }
     } else {
 #endif
         VRLock lock(*modelMutex);
