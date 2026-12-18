@@ -751,6 +751,7 @@ struct VRPipeSystem::SimulationThread {
     unsigned long long revision = 0;
     double simulatedTime = 0.0;
     VRTimer fpsTimer;
+    VRTimer cycleTimer;
     int completedTicks = 0;
     decltype(VRGlobals::CURRENT_FRAME) lastSyncFrame = -1;
     decltype(VRGlobals::CURRENT_FRAME) lastPublishFrame = -1;
@@ -758,7 +759,9 @@ struct VRPipeSystem::SimulationThread {
     vector<VRUpdateCbPtr> pendingEdits;
     vector<PoseEdit> poseEdits;
 
-    SimulationThread(VRPipeSystem& system) : system(system) {}
+    SimulationThread(VRPipeSystem& system) : system(system) {
+        cycleTimer.start("untilSubmit");
+    }
 
     void start() {
         worker = VRThreadCb::create("pipe simulation", [this](VRThreadWeakPtr thread) { run(thread.lock()); });
@@ -782,12 +785,15 @@ struct VRPipeSystem::SimulationThread {
             if (!thread->control_flag) return;
             if (tick == Tick::Ready && scale >= 1e-5) {
                 tick = Tick::Running;
+                cycleTimer.toggle("workerWait", "simulate");
                 runTick = true;
             }
         }
         if (runTick) {
             double elapsed = system.simulate(scale);
+            cycleTimer.toggle("simulate", "lock");
             VRLock lock(*system.modelMutex);
+            cycleTimer.toggle("lock", "awaitSync");
             simulatedTime = elapsed;
             tick = Tick::Complete;
             ++completedTicks;
@@ -809,6 +815,7 @@ struct VRPipeSystem::SimulationThread {
         lastSyncFrame = frame;
 
         if (tick == Tick::Complete) {
+            cycleTimer.toggle("awaitSync", "publish");
             // An edit during the solve takes precedence over that tick's results.
             const bool publish = revision == system.modelRevision;
             tick = Tick::Idle;
@@ -827,8 +834,16 @@ struct VRPipeSystem::SimulationThread {
             }
             poseEdits.clear();
             pendingNotifications.clear();
+            cycleTimer.stop("publish");
+            cout << "VRPipeSystem ms total=" << cycleTimer.stop();
+            for (auto name : {"untilSubmit", "prepare", "workerWait", "simulate", "lock", "awaitSync", "publish"})
+                cout << " " << name << "=" << cycleTimer.get(name);
+            cout << '\n';
+            cycleTimer.reset();
+            cycleTimer.start("untilSubmit");
         }
         if (tick == Tick::Ready && (revision != system.modelRevision || system.timeScale < 1e-5)) {
+            cycleTimer.toggle("workerWait", "untilSubmit");
             tick = Tick::Idle;
             poseEdits.clear();
         }
@@ -840,7 +855,9 @@ struct VRPipeSystem::SimulationThread {
         VRLock lock(*system.modelMutex);
         // Scene callbacks can use the published time and flows before the next snapshot.
         if (tick != Tick::Idle || lastPublishFrame == VRGlobals::CURRENT_FRAME || system.timeScale < 1e-5) return;
+        cycleTimer.toggle("untilSubmit", "prepare");
         system.prepareWorkState();
+        cycleTimer.toggle("prepare", "workerWait");
         system.workMeshChanged = false;
         revision = system.modelRevision;
         tick = Tick::Ready;

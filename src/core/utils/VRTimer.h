@@ -28,6 +28,8 @@ class VRTimer {
 
         void start(std::string t);
         double stop(std::string t);
+        double get(std::string t);
+        double toggle(std::string t1, std::string t2);
         void print();
 
         static void emitBeacon(std::string);

@@ -14,7 +14,11 @@ VRTimerPtr VRTimer::create() { return VRTimerPtr(new VRTimer()); }
 
 void VRTimer::start() { single.start = getTime()*1e-3; }
 double VRTimer::stop() { double t = getTime()*1e-3; return max(0.0, t - single.start); }
-void VRTimer::reset() { start(); }
+
+void VRTimer::reset() {
+    start();
+    timers.clear();
+}
 
 map<string, VRTimer::timer> VRTimer::beacons = map<string, VRTimer::timer>();
 
@@ -26,6 +30,14 @@ void VRTimer::start(string t) {
 double VRTimer::stop(string t) {
     timers[t].total += getTime()*1e-3 - timers[t].start;
     return timers[t].total;
+}
+
+double VRTimer::get(std::string t) { return timers[t].total; }
+
+double VRTimer::toggle(std::string t1, std::string t2) {
+    double T = stop(t1);
+    start(t2);
+    return T;
 }
 
 void VRTimer::print() {
