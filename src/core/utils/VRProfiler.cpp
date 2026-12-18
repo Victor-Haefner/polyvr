@@ -13,6 +13,10 @@ unsigned long getThreadId() {
     return hash<thread::id>{}( this_thread::get_id() );
 }
 
+
+void VRProfiler::Call::setStart(int t, int cpu) { t0 = t; cpu0 = cpu; }
+void VRProfiler::Call::setEnd(int t, int cpu) { t1 = t; cpu1 = cpu; }
+
 VRProfiler* VRProfiler::get() {
     static VRProfiler* instance = new VRProfiler();
     return instance;
@@ -38,12 +42,37 @@ int VRProfiler::regStart(string name) {
     return ID;
 }
 
-void VRProfiler::regStop(int ID) {
-    if (ID < 0) return;
-    if (!current || !current->calls.count(ID)) return;
+void VRProfiler::regStop(int cID) {
+    if (cID < 0) return;
     VRLock lock(mutex);
-    current->calls[ID].t1 = getTime();
-    current->calls[ID].cpu1 = getCPUTime();
+    if (!current) return;
+
+    if (!current->calls.count(cID)) { // call is from a previous frame
+        auto getStartingFrame = [&]() {
+            auto frame = frames.begin();
+            while (frame != frames.end() && !frame->calls.count(cID)) frame++;
+            return frame;
+        };
+
+        auto frame = getStartingFrame();
+        if (frame == frames.end()) return;
+
+        Call* call = &frame->calls[cID];
+        while (frame != frames.begin()) { // subdivide call over all frames
+            call->setEnd(frame->t1, frame->cpu1);
+            frame--;
+            ID++;
+
+            Call& next = frame->calls[ID];
+            next.name   = call->name;
+            next.thread = call->thread;
+            next.setStart(frame->t0, frame->cpu0);
+            call = &next;
+        }
+        cID = ID;
+    }
+
+    current->calls[cID].setEnd( getTime(), getCPUTime() );
 }
 
 void VRProfiler::setActive(bool b) { active = b; }

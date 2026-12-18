@@ -18,6 +18,9 @@ class VRProfiler {
             int cpu0 = 0;
             int cpu1 = 0;
             int thread = 0;
+
+            void setStart(int t, int cpu);
+            void setEnd(int t, int cpu);
         };
 
         struct Frame {
