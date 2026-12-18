@@ -262,7 +262,7 @@ class VRPipeSystem : public VRTransform {
         unsigned long long modelRevision = 0;
         bool workMeshChanged = false;
 
-        void prepareWorkState();
+        void prepareWorkState(bool full = false);
         void publishWorkState();
         void applyNodePose(int nID, PosePtr p, int frame);
 

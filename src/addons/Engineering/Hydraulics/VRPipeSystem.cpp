@@ -22,6 +22,7 @@
 #ifndef WASM
 #include <chrono>
 #include <condition_variable>
+#include <set>
 #include "core/scene/VRSceneManager.h"
 #include "core/setup/devices/VRSignal.h"
 #include "core/utils/Thread.h"
@@ -639,35 +640,19 @@ void VRPipeNode::fromXML(XMLElementPtr n) {
 // Pipe System ----
 
 #ifndef WASM
-void VRPipeSystem::prepareWorkState() {
-    workState = VRPipeState();
-    workState.graph = Graph::create();
-    workState.graph->getNodes() = mainState.graph->getNodes();
-    workState.graph->getEdges() = mainState.graph->getEdges();
-    workState.nodeChains = mainState.nodeChains;
-    workState.ontology = mainState.ontology->createSimulationSnapshot();
-
-    for (const auto& material : mainState.materials) workState.materials.push_back(make_shared<VRPipeState::Material>(*material));
-    for (const auto& environment : mainState.environments) workState.environments.push_back(make_shared<VRPipeState::Environment>(*environment));
-    for (const auto& entry : mainState.segments) workState.segments[entry.first] = make_shared<VRPipeSegment>(*entry.second);
-    for (const auto& entry : mainState.nodes) {
-        const auto& source = entry.second;
-        auto node = make_shared<VRPipeNode>(*source);
-        node->entity = workState.ontology->getEntity(source->entity->ID);
-        node->pipes.clear();
-        node->endGroups.clear();
-        for (const auto& sourceEnd : source->pipes) {
-            auto sourcePipe = sourceEnd->pipe.lock();
-            if (!sourcePipe) continue;
-            auto& pipe = workState.segments.at(sourcePipe->eID);
-            auto end = make_shared<VRPipeEnd>(*sourceEnd);
-            end->pipe = pipe;
-            if (sourcePipe->end1.lock() == sourceEnd) pipe->end1 = end;
-            else pipe->end2 = end;
-            node->pipes.push_back(end);
-        }
-        workState.nodes[entry.first] = node;
-    }
+// Copy in either direction without sharing endpoints or replacing visualization state.
+static void copyPipeState(const VRPipeSegmentPtr& source, const VRPipeSegmentPtr& pipe) {
+    auto end1 = pipe->end1.lock();
+    auto end2 = pipe->end2.lock();
+    auto lastVizLevel = pipe->lastVizLevel;
+    *pipe = *source;
+    pipe->end1 = end1;
+    pipe->end2 = end2;
+    pipe->lastVizLevel = lastVizLevel;
+    *end1 = *source->end1.lock();
+    *end2 = *source->end2.lock();
+    end1->pipe = pipe;
+    end2->pipe = pipe;
 }
 
 void VRPipeSystem::publishWorkState() {
@@ -720,17 +705,7 @@ void VRPipeSystem::publishWorkState() {
     for (const auto& entry : workState.segments) {
         const auto& source = entry.second;
         auto& pipe = mainState.segments.at(entry.first);
-        auto end1 = pipe->end1.lock();
-        auto end2 = pipe->end2.lock();
-        auto lastVizLevel = pipe->lastVizLevel;
-        *pipe = *source;
-        pipe->end1 = end1;
-        pipe->end2 = end2;
-        pipe->lastVizLevel = lastVizLevel;
-        *end1 = *source->end1.lock();
-        *end2 = *source->end2.lock();
-        end1->pipe = pipe;
-        end2->pipe = pipe;
+        copyPipeState(source, pipe);
     }
     for (size_t i = 0; i < workState.environments.size(); ++i) {
         mainState.environments[i]->temperature = workState.environments[i]->temperature;
@@ -762,6 +737,7 @@ struct VRPipeSystem::SimulationThread {
     Notifications pendingNotifications;
     vector<VRUpdateCbPtr> pendingEdits;
     vector<PoseEdit> poseEdits;
+    std::set<int> movedSegments;
 
     SimulationThread(VRPipeSystem& system) : system(system) {
         cycleTimer.start("untilSubmit");
@@ -880,7 +856,7 @@ struct VRPipeSystem::SimulationThread {
         VRLock lock(*system.modelMutex);
         if (tick != Tick::Idle || system.timeScale < 1e-5) return;
         cycleTimer.toggle("untilSubmit", "prepare");
-        system.prepareWorkState();
+        system.prepareWorkState(revision != system.modelRevision);
         cycleTimer.toggle("prepare", "workerWait");
         system.workMeshChanged = false;
         revision = system.modelRevision;
@@ -889,6 +865,56 @@ struct VRPipeSystem::SimulationThread {
         wake.notify_one();
     }
 };
+
+void VRPipeSystem::prepareWorkState(bool full) {
+    full = full || !workState.graph;
+    if (full) {
+        workState = VRPipeState();
+        workState.graph = Graph::create();
+    }
+
+    // Python can edit graph and ontology objects directly between ticks.
+    workState.graph->getNodes() = mainState.graph->getNodes();
+    workState.graph->getEdges() = mainState.graph->getEdges();
+    workState.ontology = mainState.ontology->createSimulationSnapshot();
+
+    auto& movedSegments = simulationThread->movedSegments;
+    if (!full) {
+        for (auto& entry : workState.nodes) {
+            const auto& source = mainState.nodes.at(entry.first);
+            entry.second->entity = workState.ontology->getEntity(source->entity->ID);
+        }
+        // Main already accounted for volume changes, including replayed poses.
+        for (int id : movedSegments) copyPipeState(mainState.segments.at(id), workState.segments.at(id));
+        movedSegments.clear();
+        return;
+    }
+
+    movedSegments.clear();
+    workState.nodeChains = mainState.nodeChains;
+    for (const auto& material : mainState.materials) workState.materials.push_back(make_shared<VRPipeState::Material>(*material));
+    for (const auto& environment : mainState.environments) workState.environments.push_back(make_shared<VRPipeState::Environment>(*environment));
+    for (const auto& entry : mainState.segments) workState.segments[entry.first] = make_shared<VRPipeSegment>(*entry.second);
+    for (const auto& entry : mainState.nodes) {
+        const auto& source = entry.second;
+        auto node = make_shared<VRPipeNode>(*source);
+        node->entity = workState.ontology->getEntity(source->entity->ID);
+        node->pipes.clear();
+        node->endGroups.clear();
+        for (const auto& sourceEnd : source->pipes) {
+            auto sourcePipe = sourceEnd->pipe.lock();
+            if (!sourcePipe) continue;
+            auto& pipe = workState.segments.at(sourcePipe->eID);
+            auto end = make_shared<VRPipeEnd>(*sourceEnd);
+            end->pipe = pipe;
+            if (sourcePipe->end1.lock() == sourceEnd) pipe->end1 = end;
+            else pipe->end2 = end;
+            node->pipes.push_back(end);
+        }
+        workState.nodes[entry.first] = node;
+    }
+}
+
 #else
 struct VRPipeSystem::SimulationThread {};
 #endif
@@ -1348,6 +1374,9 @@ void VRPipeSystem::applyNodePose(int nID, PosePtr p, int frame) {
     auto& materials = mainState.materials;
 
     auto handlePipe = [&](int eID, int movedEnd) {
+#ifndef WASM
+        if (doThread && simulationThread) simulationThread->movedSegments.insert(eID);
+#endif
         auto pipe = segments[eID];
         auto mat = materials[pipe->materialID];
         double V0 = pipe->volume;
