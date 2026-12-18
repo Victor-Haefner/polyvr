@@ -26,6 +26,7 @@
 #include "core/scene/VRSceneManager.h"
 #include "core/setup/devices/VRSignal.h"
 #include "core/utils/Thread.h"
+#include "core/utils/VRProfiler.h"
 #include "core/utils/VRTimer.h"
 #endif
 
@@ -894,6 +895,8 @@ struct VRPipeSystem::SimulationThread {
     void run(const VRThreadPtr& thread) {
         double scale;
         VRTimer timer;
+        auto profiler = VRProfiler::get();
+        int pID = profiler->regStart("pipe wait for inputs");
         {
             VRLock lock(*system.modelMutex);
             // Scene-wide shutdown clears control_flag without notifying us.
@@ -903,6 +906,7 @@ struct VRPipeSystem::SimulationThread {
             wake.wait_for(lock, std::chrono::milliseconds(100), [&]() {
                 return stopping || !thread->control_flag || (ready() && system.timeScale >= 1e-5);
             });
+            profiler->regStop(pID);
             if (stopping || !thread->control_flag) return;
             scale = system.timeScale;
             if (!ready() || scale < 1e-5) {
@@ -912,15 +916,22 @@ struct VRPipeSystem::SimulationThread {
                 return;
             }
             timer.reset();
+            pID = profiler->regStart("pipe consume inputs");
             consumeInputs();
+            profiler->regStop(pID);
             running = true;
         }
 
         system.workMeshChanged = false;
+        pID = profiler->regStart("pipe simulate");
         double elapsed = system.simulate(scale);
+        profiler->regStop(pID);
         double solved = timer.stop();
+        pID = profiler->regStart("pipe wait for result lock");
         {
             VRLock lock(*system.modelMutex);
+            profiler->regStop(pID);
+            pID = profiler->regStart("pipe snapshot");
             running = false;
             if (revision == system.modelRevision) {
                 copySimulationState(system.workState, result, false);
@@ -933,6 +944,7 @@ struct VRPipeSystem::SimulationThread {
             }
             pendingNotifications.clear();
         }
+        profiler->regStop(pID);
         const double elapsedMs = fpsTimer.stop();
         if (elapsedMs >= 1000.0) {
             system.simulationFPS = 1000.0 * completedTicks / elapsedMs;
@@ -941,7 +953,9 @@ struct VRPipeSystem::SimulationThread {
         }
         double snapshot = timer.stop() - solved;
         cout << "VRPipeSystem ms simulate=" << solved << " snapshot=" << snapshot << '\n';
+        pID = profiler->regStart("pipe sleep");
         doFrameSleep(timer.stop(), 60);
+        profiler->regStop(pID);
     }
 
     Notifications syncFrame(vector<VRUpdateCbPtr>& edits, bool& canSubmit) {
@@ -5398,10 +5412,15 @@ void VRPipeSystem::update() {
 
         vector<VRUpdateCbPtr> edits;
         bool canSubmit = false;
+        auto profiler = VRProfiler::get();
+        int pID = profiler->regStart("pipe sync frame");
         auto notifications = simulationThread->syncFrame(edits, canSubmit);
+        profiler->regStop(pID);
         for (const auto& edit : edits) (*edit)();
         if (startWorker) simulationThread->start();
+        pID = profiler->regStart("pipe update visual");
         updateVisual();
+        profiler->regStop(pID);
         auto job = simulationThread->submitJob;
         for (const auto& notification : notifications) (*notification.first)(notification.second);
         // Scene jobs run after update callbacks, still in this frame.
