@@ -923,7 +923,7 @@ struct VRPipeSystem::SimulationThread {
         }
 
         system.workMeshChanged = false;
-        pID = profiler->regStart("pipe simulate");
+        pID = profiler->regStart("simulate");
         double elapsed = system.simulate(scale);
         profiler->regStop(pID);
         double solved = timer.stop();
@@ -5460,10 +5460,15 @@ double VRPipeSystem::simulate(double scale) {
     double dT = scale/60.0;
     double dt = dT/subSteps;
 
-    //sleep(1);
+    auto profiler = VRProfiler::get();
+    int pID;
+    auto start = [&](const char* name) { pID = profiler->regStart(name); };
+    auto stop = [&]() { profiler->regStop(pID); };
 
+    start("pipe paths and chains");
     updateNodePaths();
     updateNodeChains();
+    stop();
 
     /*for (auto s : segments) {
         auto pipe = s.second;
@@ -5480,28 +5485,45 @@ double VRPipeSystem::simulate(double scale) {
     }*/
 
     for (int i=0; i<subSteps; i++) {
+        int pIDs = profiler->regStart("substep "+toString(i));
         auto t1 = VRTimer::create();
+        start("pipe pressure setup");
         updatePressurization(dt);
         auto T1 = t1->stop();
         assignBoundaryPressures(dt, dT);
+        stop();
         auto T2 = t1->stop();
-        if (!solveNodePressures(dt)) return i * dt; // Only advance completed substeps.
+        start("pipe solveNodePressures");
+        bool solved = solveNodePressures(dt);
+        stop();
+        if (!solved) {
+            profiler->regStop(pIDs);
+            return i * dt; // Only advance completed substeps.
+        }
         auto T3 = t1->stop();
+        start("pipe pressure and max flows");
         computePressureFlows(dt);
         auto T4 = t1->stop();
         computeMaxFlows(dt); // 15%
+        stop();
         auto T5 = t1->stop();
+        start("pipe levels and gauges");
         updateLevels(dt);
         auto T6 = t1->stop();
         updateGauges(dt);
+        stop();
         auto T7 = t1->stop();
+        start("pipe computeFlowMixing");
         computeFlowMixing(dt); // 1%
+        stop();
         auto T8 = t1->stop();
+        start("pipe heat and regimes");
         radiateHeat(dt);
         auto T9 = t1->stop();
         updateThermalDependencies(dt);
         auto T10 = t1->stop();
         updateRegimes(dt);
+        stop();
         auto T11 = t1->stop();
         /*cout << " VRPipeSystem::update T1: " << T1
             << ", T2: " << T2-T1
@@ -5515,6 +5537,7 @@ double VRPipeSystem::simulate(double scale) {
             << ", T10: " << T10-T9
             << ", T11: " << T11-T10
             << endl;*/
+        profiler->regStop(pIDs);
     }
 
     debugVerbose = false;
